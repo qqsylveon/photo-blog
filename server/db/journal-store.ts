@@ -8,6 +8,9 @@ import { sanitizeExif } from '../media/exif-policy'
 import { migrateFlatPhotos } from './migrate-flat-photos'
 import { upgradePhotoMetadata } from './upgrade-photo-metadata'
 import { DuplicatePhotoError } from '../media/photo-identity'
+import { clearPublicationStaging, queuePublicationCleanup } from '../media/media-cleanup'
+import { publicGalleryImage } from '../media/public-gallery-image'
+import { assertMediaId } from '../media/media-keys'
 import type { GalleryPhoto, PublicSettings } from '../../app/types/content'
 import type { AdminCategory, AdminPhoto, AdminSettings, PhotoAsset } from '../../shared/types/admin'
 
@@ -29,6 +32,7 @@ export class JournalStore {
       this.db.exec([
         'CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL);',
         'CREATE TABLE IF NOT EXISTS photos(id TEXT PRIMARY KEY,position INTEGER NOT NULL,payload TEXT NOT NULL);',
+        'CREATE TABLE IF NOT EXISTS media_cleanup(object_key TEXT PRIMARY KEY);',
         'CREATE TABLE IF NOT EXISTS categories(slug TEXT PRIMARY KEY,payload TEXT NOT NULL);',
         'CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY CHECK(id=1),payload TEXT NOT NULL);',
         'CREATE TABLE IF NOT EXISTS admins(id TEXT PRIMARY KEY,username TEXT NOT NULL UNIQUE,password_hash TEXT NOT NULL);',
@@ -78,17 +82,27 @@ export class JournalStore {
     const row = this.db.prepare("SELECT payload FROM photos WHERE json_extract(payload,'$.contentHash')=? AND id!=? AND json_extract(payload,'$.status')!='deleted' AND json_extract(payload,'$.processingStatus')='ready' AND (?=0 OR json_extract(payload,'$.status')='published') ORDER BY position,id LIMIT 1").get(hash, excludeId, publishedOnly ? 1 : 0) as { payload: string } | undefined
     return row ? JSON.parse(row.payload) : null
   }
-  private updateOne(id: string, input: unknown): AdminPhoto {
+  private updateOne(id: string, input: unknown, publication?: string): AdminPhoto {
     const photo = this.getPhoto(id)
     if (!photo || photo.status === 'deleted') throw new Error('照片不存在')
     const { alt, ...change } = updateSchema.parse(input)
     if (change.categorySlugs?.some(slug => !this.listCategories().some(category => category.slug === slug))) throw new Error('分类不存在')
     if (change.status === 'published' && (photo.processingStatus !== 'ready' || !photo.image)) throw new Error('照片处理完成后才能发布')
     const wasPublished = photo.status === 'published'
-    if (wasPublished && change.status === 'published' && Object.keys(change).length === 1 && alt === undefined) return photo
+    if (wasPublished && change.status === 'published' && Object.keys(change).length === 1 && alt === undefined && publication === undefined) return photo
     if (!wasPublished && change.status === 'published' && photo.contentHash) {
       const duplicate = this.findDuplicate(photo.contentHash, id, true)
       if (duplicate) throw new DuplicatePhotoError(duplicate, '已有相同照片发布，无需重复发布')
+    }
+    if (publication !== undefined) assertMediaId(publication)
+    if (publication !== undefined) clearPublicationStaging(this.db, id, publication)
+    const nextStatus = change.status ?? photo.status
+    if (photo.cloud) {
+      const oldPublication = photo.cloud.publication
+      const nextPublication = nextStatus === 'published' ? publication ?? oldPublication : undefined
+      if (nextStatus === 'published' && !nextPublication) throw new Error('展示图上传完成后才能发布')
+      if (oldPublication && oldPublication !== nextPublication) queuePublicationCleanup(this.db, photo.id, oldPublication)
+      photo.cloud = { provider: 'oss', version: photo.cloud.version, ...(nextPublication ? { publication: nextPublication } : {}) }
     }
     Object.assign(photo, change, { updatedAt: new Date().toISOString() })
     if (alt !== undefined && photo.image) photo.image.alt = alt
@@ -96,9 +110,9 @@ export class JournalStore {
     this.writePhoto(photo); return photo
   }
   updatePhoto(id: string, input: unknown): AdminPhoto { return this.transaction(() => this.updateOne(id, input)) }
-  updatePhotos(ids: string[], input: unknown): AdminPhoto[] {
+  updatePhotos(ids: string[], input: unknown, publications = new Map<string, string>()): AdminPhoto[] {
     const selected = z.array(text(100).min(1)).min(1).max(1000).refine(ids => new Set(ids).size === ids.length).parse(ids)
-    return this.transaction(() => selected.map(id => this.updateOne(id, input)))
+    return this.transaction(() => selected.map(id => this.updateOne(id, input, publications.get(id))))
   }
   replaceAsset(id: string, asset: PhotoAsset): AdminPhoto {
     return this.transaction(() => {
@@ -107,6 +121,8 @@ export class JournalStore {
       const duplicate = asset.contentHash ? this.findDuplicate(asset.contentHash, id) : null
       if (duplicate) throw new DuplicatePhotoError(duplicate)
       const result = { ...photo, ...asset, ...(asset.image ? { image: { ...asset.image, alt: photo.image?.alt ?? asset.image.alt } } : {}), updatedAt: new Date().toISOString() }
+      if (photo.cloud?.publication && photo.cloud.publication !== asset.cloud?.publication) queuePublicationCleanup(this.db, photo.id, photo.cloud.publication)
+      if (result.cloud && !result.cloud.publication) result.status = 'draft'
       if (asset.processingStatus === 'ready') delete result.error
       else result.status = 'draft'
       this.writePhoto(result); return result
@@ -133,7 +149,7 @@ export class JournalStore {
     return this.listPhotos().filter(photo => photo.status === 'published' && photo.processingStatus === 'ready' && photo.image).map(photo => ({
       id: photo.id, title: photo.title, capturedOn: photo.capturedOn, location: photo.location, note: photo.note, caption: photo.caption,
       categories: categories.filter(category => photo.categorySlugs.includes(category.slug)).map(({ slug, name }) => ({ slug, name })),
-      image: photo.image!, exif: sanitizeExif(photo.exif), viewCount: this.viewTotal(photo.id)
+      image: publicGalleryImage(photo), exif: sanitizeExif(photo.exif), viewCount: this.viewTotal(photo.id)
     }))
   }
   getSettings(): AdminSettings & { lastValidHeroPhoto: GalleryPhoto | null } {

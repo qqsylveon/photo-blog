@@ -64,6 +64,17 @@ describe('local private originals and public derivatives', () => {
   })
   it('rejects disguised and oversized files before exposing display URLs', async () => {
     await expect(processLocalPhoto(Buffer.from('<script>bad</script>'), randomUUID(), 'fake.jpg', tmpdir())).rejects.toThrow()
-    await expect(processLocalPhoto(Buffer.alloc(25 * 1024 * 1024 + 1), randomUUID(), 'large.jpg', tmpdir())).rejects.toThrow()
+    await expect(processLocalPhoto(Buffer.alloc(40 * 1024 * 1024 + 1), randomUUID(), 'large.jpg', tmpdir())).rejects.toThrow('40MB')
+  })
+  it.each([32, 40])('accepts a valid %i MB photograph and preserves its original bytes', async megabytes => {
+    const directory = await mkdtemp(join(tmpdir(), 'journal-large-photo-')); dirs.push(directory)
+    const jpeg = await sharp({ create: { width: 60, height: 40, channels: 3, background: '#758577' } }).jpeg().toBuffer()
+    const input = Buffer.alloc(megabytes * 1024 * 1024)
+    jpeg.copy(input)
+    const photo = await processLocalPhoto(input, randomUUID(), 'large.jpg', directory)
+    const original = await readFile(join(directory, 'private', photo.originalKey!))
+    expect(original.length).toBe(input.length)
+    expect(original.equals(input)).toBe(true)
+    expect((await sharp(await readFile(join(directory, 'public', photo.id, '1280.webp'))).metadata()).format).toBe('webp')
   })
 })

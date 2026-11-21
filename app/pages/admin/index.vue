@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { AdminCategory, AdminPhoto, BulkPhotoResult } from '../../../shared/types/admin'
 import {categoryPresentation} from '~/utils/category-presentation'
+import { MAX_PHOTO_BYTES } from '#shared/media'
 definePageMeta({ layout: 'admin', middleware: 'admin' })
 const { data: photos, pending:loadPending,error:loadError, refresh } = await useFetch<AdminPhoto[]>('/api/admin/photos',{lazy:true})
 const { data: categories } = await useFetch<AdminCategory[]>('/api/admin/categories',{lazy:true})
@@ -14,6 +15,7 @@ const selectable = computed(() => photos.value?.filter(photo => photo.processing
 const allSelected = computed(() => selectable.value.length > 0 && selectable.value.every(id => selected.value.includes(id)))
 function selectAll() { selected.value = allSelected.value ? [] : [...selectable.value] }
 function uploadOne(item: typeof uploads.value[number]) {
+  if (item.file.size > MAX_PHOTO_BYTES) return Promise.reject(new Error('单张照片最大40MB'))
   return new Promise<AdminPhoto>((resolve, reject) => {
     const xhr = new XMLHttpRequest()
     xhr.open('POST', '/api/admin/photos')
@@ -56,7 +58,7 @@ async function uploadFiles(files: File[]) {
 }
 async function apply(changes: Record<string, unknown>, ids = selected.value) {
   if (busy.value || uploading.value || !ids.length) return
-  if (changes.status === 'deleted' && !window.confirm('移除选中的照片？原始文件仍保留在本地。')) return
+  if (changes.status === 'deleted' && !window.confirm('移除选中的照片？原始文件仍会保留。')) return
   busy.value = true; error.value = ''; message.value = ''
   try {
     const result = await $fetch<BulkPhotoResult>('/api/admin/photos/bulk', { method: 'POST', body: { ids, changes } })
@@ -107,7 +109,7 @@ useAdminFeedback(message,error)
     <p v-if="error" role="alert" class="admin-error">{{ error }}</p>
     <div class="admin-stats"><span><strong>{{ photos?.length || 0 }}</strong> 张照片</span><span><strong>{{ photos?.filter(photo => photo.status === 'published').length || 0 }}</strong> 已发布</span><span><strong>{{ photos?.filter(photo => photo.status === 'draft').length || 0 }}</strong> 草稿</span></div>
     <label class="admin-dropzone" for="batch-photos" @dragover.prevent @drop.prevent="uploadFiles(Array.from($event.dataTransfer?.files || []))">
-      <span>{{ uploading ? '正在逐张上传和处理…' : '拖入照片，或点击批量选择' }}</span><small>JPEG / PNG / WebP · 单张最大25MB · 每次最多选择100张</small>
+      <span>{{ uploading ? '正在逐张上传和处理…' : '拖入照片，或点击批量选择' }}</span><small>JPEG / PNG / WebP · 单张最大40MB · 每次最多选择100张</small>
       <input id="batch-photos" ref="fileInput" type="file" accept="image/jpeg,image/png,image/webp" multiple :disabled="uploading || busy" @change="uploadFiles(Array.from(($event.target as HTMLInputElement).files || []))">
     </label>
     <ul v-if="uploads.length" class="admin-upload-list"><li v-for="(item,index) in uploads" :key="index"><span>{{ item.file.name }}</span><span>{{ item.state }} {{ item.progress ? item.progress + '%' : '' }}</span><small v-if="item.error">{{ item.error }}</small><NuxtLink v-if="item.existingPhoto" :to="'/admin/photos/' + item.existingPhoto.id">查看已有照片：{{ item.existingPhoto.title }}（{{ item.existingPhoto.status === 'published' ? '已发布' : '草稿' }}）</NuxtLink><button v-if="item.state === '失败' && !uploading" class="admin-quiet" :disabled="busy" @click="uploadFiles([item.file])">重新上传</button></li></ul>

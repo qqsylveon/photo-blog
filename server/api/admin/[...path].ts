@@ -1,15 +1,17 @@
 import { randomUUID } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
 import { z, ZodError } from 'zod'
 import { getJournalStore } from '../../db/journal-store'
 import { hashPassword, verifyPassword } from '../../auth/password'
 import { createSessionToken, revokeSession } from '../../auth/session'
 import { limitRequests, localSetupAllowed } from '../../auth/request-policy'
-import { mediaRoot, processLocalPhoto } from '../../media/local-media-provider'
+import { cleanupLocalAsset, processMediaPhoto, readOriginal } from '../../media/cloud-media'
+import { updateGalleryPhotos } from '../../media/gallery-publication'
+import { serializeMediaMutation } from '../../media/media-mutation'
+import { MediaStorageError } from '../../media/object-storage'
 import { photoHash, DuplicatePhotoError } from '../../media/photo-identity'
 import { getNotebookStore } from '../../utils/notebook'
 import { createProfileAvatar, normalizeProfileAvatar } from '../../media/profile-avatar'
+import { MAX_PHOTO_BYTES } from '../../../shared/media'
 
 let processing = false
 const loginSchema = z.object({ username: z.string().trim().min(1).max(60), password: z.string().min(1).max(128) })
@@ -17,6 +19,7 @@ export default defineEventHandler(async event => {
   const path = (getRouterParam(event, 'path') || '').split('/').filter(Boolean)
   const method = event.method, store = getJournalStore()
   setHeader(event, 'Cache-Control', 'no-store')
+  const execute = async () => {
   try {
     if (path[0] === 'site-content') {
       if (method === 'GET') return getNotebookStore().getCopy()
@@ -59,18 +62,21 @@ export default defineEventHandler(async event => {
     if (path[0] === 'post-media' && path.length === 1 && method === 'POST') {
       limitRequests(event, 'post-upload', 40)
       if (processing) throw createError({ statusCode: 429, statusMessage: '正在处理图片，请稍后重试' })
-      if (Number(getHeader(event, 'content-length')) > 25 * 1024 * 1024) throw createError({ statusCode: 413, statusMessage: '图片最大25MB' })
+      if (Number(getHeader(event, 'content-length')) > MAX_PHOTO_BYTES) throw createError({ statusCode: 413, statusMessage: '图片最大40MB' })
       processing = true
       try {
         const chunks: Buffer[] = []; let size = 0
         for await (const chunk of event.node.req) {
           const part = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
           size += part.length
-          if (size > 25 * 1024 * 1024) throw createError({ statusCode: 413, statusMessage: '图片最大25MB' })
+          if (size > MAX_PHOTO_BYTES) throw createError({ statusCode: 413, statusMessage: '图片最大40MB' })
           chunks.push(part)
         }
         const filename = decodeURIComponent(getHeader(event, 'x-file-name') || '配图.jpg').slice(0, 300)
-        return getNotebookStore().addAsset(await processLocalPhoto(Buffer.concat(chunks), randomUUID(), filename))
+        const asset = await processMediaPhoto(Buffer.concat(chunks), randomUUID(), filename)
+        const result = getNotebookStore().addAsset(asset)
+        await cleanupLocalAsset(asset)
+        return result
       } finally { processing = false }
     }
     if (path[0] === 'auth') {
@@ -102,7 +108,7 @@ export default defineEventHandler(async event => {
       if (id === 'bulk' && method === 'POST') {
         const body = z.object({ ids: z.array(z.string()).min(1).max(1000), changes: z.record(z.string(), z.unknown()) }).strict().parse(await readBody(event))
         const alreadyPublished = body.changes.status === 'published' ? body.ids.filter(id => store.getPhoto(id)?.status === 'published').length : 0
-        return { photos: store.updatePhotos(body.ids, body.changes), alreadyPublished }
+        return { photos: await updateGalleryPhotos(store, body.ids, body.changes), alreadyPublished }
       }
       if (id === 'order' && method === 'PUT') {
         const body = z.object({ ids: z.array(z.string()).max(100000) }).strict().parse(await readBody(event))
@@ -112,8 +118,8 @@ export default defineEventHandler(async event => {
         const photo = store.getPhoto(id)
         if (!photo || photo.status === 'deleted') throw createError({ statusCode: 404 })
         if (method === 'GET') return photo
-        if (method === 'PATCH') return store.updatePhoto(id, await readBody(event))
-        if (method === 'DELETE') return store.updatePhoto(id, { status: 'deleted' })
+        if (method === 'PATCH') return (await updateGalleryPhotos(store, [id], await readBody(event)))[0]
+        if (method === 'DELETE') return (await updateGalleryPhotos(store, [id], { status: 'deleted' }))[0]
       }
       if (method === 'POST' && (!id || (path.length === 3 && path[2] === 'retry'))) {
         limitRequests(event, 'upload', 100)
@@ -126,16 +132,15 @@ export default defineEventHandler(async event => {
         try {
           let data: Buffer
           if (existing) {
-            if (existing.originalKey !== photoId + '.original') throw new Error('没有可重试的原始文件，请重新选择照片')
-            data = await readFile(join(mediaRoot(), 'private', existing.originalKey))
+            data = await readOriginal(existing)
             filename = existing.image?.alt || filename
           } else {
-            if (Number(getHeader(event, 'content-length')) > 25 * 1024 * 1024) throw createError({ statusCode: 413, statusMessage: '照片最大25MB' })
+            if (Number(getHeader(event, 'content-length')) > MAX_PHOTO_BYTES) throw createError({ statusCode: 413, statusMessage: '照片最大40MB' })
             const chunks: Buffer[] = []; let size = 0
             for await (const chunk of event.node.req) {
               const part = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
               size += part.length
-              if (size > 25 * 1024 * 1024) throw createError({ statusCode: 413, statusMessage: '照片最大25MB' })
+              if (size > MAX_PHOTO_BYTES) throw createError({ statusCode: 413, statusMessage: '照片最大40MB' })
               chunks.push(part)
             }
             data = Buffer.concat(chunks)
@@ -143,8 +148,10 @@ export default defineEventHandler(async event => {
           }
           const duplicate = store.findDuplicate(photoHash(data), existing?.id)
           if (duplicate) throw new DuplicatePhotoError(duplicate)
-          const asset = await processLocalPhoto(data, photoId, filename)
-          return existing ? store.replaceAsset(photoId, asset) : store.createPhoto(asset)
+          const asset = await processMediaPhoto(data, photoId, filename)
+          const result = existing ? store.replaceAsset(photoId, asset) : store.createPhoto(asset)
+          await cleanupLocalAsset(asset)
+          return result
         } catch (error) {
           if (!existing && !(error && typeof error === 'object' && 'statusCode' in error)) {
             const failed = store.createPhoto({ id: photoId, processingStatus: 'failed', originalKey: photoId + '.original', exif: {}, error: '图片处理失败，请重试或重新选择JPEG、PNG、WebP照片' })
@@ -166,8 +173,11 @@ export default defineEventHandler(async event => {
   } catch (error) {
     if (error instanceof DuplicatePhotoError) throw createError({ statusCode: 409, statusMessage: error.message, data: { duplicate: true, existingPhoto: error.existingPhoto } })
     if (error instanceof ZodError) throw createError({ statusCode: 400, statusMessage: '填写内容格式不正确', data: error.flatten() })
+    if (error instanceof MediaStorageError) throw createError({ statusCode: 503, statusMessage: error.message })
     if (error && typeof error === 'object' && 'statusCode' in error) throw error
     const message = error instanceof Error ? error.message : '操作失败'
     throw createError({ statusCode: 400, statusMessage: message.includes('UNIQUE') ? '照片或分类已存在' : message.slice(0, 180) })
   }
+  }
+  return method !== 'GET' && ['photos', 'posts', 'post-media', 'profile-avatar'].includes(path[0] || '') ? serializeMediaMutation(execute) : execute()
 })

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { nightStars } from '~/utils/ambient-night'
 defineProps<{ ready: boolean; enabled: boolean }>()
-const stars = nightStars.slice(0, 64)
+const stars = nightStars.slice(0, 64).map(star => ({ ...star, cx: `${(star.x * 100).toFixed(4)}%`, cy: `${(star.y * 100).toFixed(4)}%`, radius: star.radius.toFixed(4) }))
 </script>
 
 <template>
@@ -22,7 +22,7 @@ const stars = nightStars.slice(0, 64)
       </g>
     </svg>
     <svg class="ambient-primer__night" data-primer-scene="dark" width="100%" height="100%">
-      <circle v-for="(star, index) in stars" :key="index" :cx="`${star.x * 100}%`" :cy="`${star.y * 100}%`" :r="star.radius" :fill="star.warm ? '#f5dcb3' : '#d5e8ff'" opacity=".55" />
+      <circle v-for="(star, index) in stars" :key="index" :cx="star.cx" :cy="star.cy" :r="star.radius" :fill="star.warm ? '#f5dcb3' : '#d5e8ff'" opacity=".55" />
     </svg>
   </div>
 </template>

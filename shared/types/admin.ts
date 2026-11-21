@@ -8,6 +8,7 @@ export type PhotoAsset = {
   originalKey?: string
   contentHash?: string
   error?: string
+  cloud?: { provider: 'oss'; version: string; publication?: string }
 }
 export type AdminPhoto = PhotoAsset & {
   title: string
