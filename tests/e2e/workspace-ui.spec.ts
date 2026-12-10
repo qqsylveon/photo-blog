@@ -10,6 +10,137 @@ async function login(page: Page) {
   await page.getByRole('button',{name:/创建账号并进入|^登录$/}).click()
   await expect(page.getByRole('heading',{name:'照片管理'})).toBeVisible()
 }
+
+test('restores each workspace section at its own scroll position after a delayed list load', async ({ page }) => {
+  await login(page)
+  const navigation = page.getByRole('navigation', { name: '管理导航' })
+  const open = (name: string) => navigation.getByRole('link', { name, exact: true }).click()
+  const scroll = (top: number) => page.evaluate(top => window.scrollTo({ top, behavior: 'instant' }), top)
+  const position = () => page.evaluate(() => window.scrollY)
+  const posts = Array.from({ length: 32 }, (_, index) => ({
+    id: `scroll-post-${index}`, title: `动态 ${index + 1}`, body: '用来验证工作台浏览位置的动态',
+    images: [], status: 'draft', visibility: 'private', topic: 'life', viewCount: 0
+  }))
+  const categories = Array.from({ length: 30 }, (_, index) => ({
+    slug: `scroll-category-${index}`, name: `分类 ${index + 1}`, active: true, position: index
+  }))
+  let delayPosts = false
+  let releasePosts!: () => void
+  const pendingPosts = new Promise<void>(resolve => { releasePosts = resolve })
+  await page.route('**/api/admin/posts', async route => {
+    if (delayPosts) await pendingPosts
+    await route.fulfill({ json: posts })
+  })
+  await page.route('**/api/admin/categories', route => route.fulfill({ json: categories }))
+
+  try {
+    await open('动态')
+    await expect(page.locator('.admin-moment-item')).toHaveCount(posts.length)
+    await scroll(1430)
+    expect(await position()).toBe(1430)
+
+    await open('分类')
+    await expect(page.locator('.admin-category-row')).toHaveCount(categories.length)
+    expect(await position()).toBe(0)
+    await scroll(875)
+    expect(await position()).toBe(875)
+
+    await open('文案设置')
+    await expect(page.getByLabel('首页引言', { exact: true })).toBeVisible()
+    expect(await position()).toBe(0)
+
+    delayPosts = true
+    await open('动态')
+    await expect(page.locator('[data-skeleton="list"]')).toBeVisible()
+    await open('分类')
+    await expect(page.locator('.admin-category-row')).toHaveCount(categories.length)
+    await expect.poll(position).toBe(875)
+
+    await open('动态')
+    await expect(page.locator('[data-skeleton="list"]')).toBeVisible()
+    releasePosts()
+    await expect(page.locator('.admin-moment-item')).toHaveCount(posts.length)
+    await expect.poll(position).toBe(1430)
+
+    await open('分类')
+    await expect(page.locator('.admin-category-row')).toHaveCount(categories.length)
+    await expect.poll(position).toBe(875)
+  } finally {
+    releasePosts()
+  }
+})
+
+test('plays the about rider and duration selected in admin site settings', async ({ baseURL, browser, page }) => {
+  await login(page)
+  const api = page.request
+  const original = await (await api.get('/api/admin/site-content')).json()
+  const front = await browser.newPage({ baseURL, reducedMotion: 'no-preference' })
+  try {
+    await page.getByRole('link', { name: '文案设置', exact: true }).click()
+    const picker = page.getByRole('combobox', { name: '转场动画', exact: true })
+    const overlay = front.locator('[data-route-curtain]')
+    for (const { variant, route, duration } of [
+      { variant: 'pelican', route: '/', duration: 1700 },
+      { variant: 'cyclist', route: '/gallery', duration: 2200 },
+    ]) {
+      await picker.selectOption(variant)
+      const saved = page.waitForResponse(response => response.url().endsWith('/api/admin/site-content') && response.request().method() === 'PUT')
+      await page.getByRole('button', { name: '保存网站文案', exact: true }).click()
+      expect(await (await saved).json()).toMatchObject({ aboutRideVariant: variant })
+
+      await front.goto(route)
+      await expect(front.locator('html')).toHaveAttribute('data-app-ready', 'true')
+      await front.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '关于我', exact: true }).click()
+      await expect(overlay).toHaveAttribute('data-state', 'revealing')
+      const scene = overlay.locator(`[data-ride-variant="${variant}"]`)
+      await expect(scene).toBeVisible()
+      await expect.poll(() => scene.locator('.cycling-rider').evaluate(element =>
+        element.getAnimations().map(animation => animation.effect?.getTiming().duration)
+      )).toContain(duration)
+      await expect(overlay).toHaveAttribute('data-state', 'idle')
+      await expect(front.getByRole('heading', { name: '关于我', exact: true })).toBeVisible()
+    }
+    await page.reload()
+    await expect(picker).toHaveValue('cyclist')
+  } finally {
+    await front.close()
+    await api.put('/api/admin/site-content', { data: { aboutRideVariant: original.aboutRideVariant ?? 'pelican' } })
+  }
+})
+
+test('saves the homepage quote scale and applies it on desktop and mobile', async ({ baseURL, browser, page }) => {
+  await login(page)
+  const api = page.request
+  const original = await (await api.get('/api/admin/site-content')).json()
+  const front = await browser.newPage({ baseURL, reducedMotion: 'reduce' })
+  const viewports = [{ width: 1280, height: 900 }, { width: 390, height: 844 }, { width: 390, height: 620 }]
+  const measuredSize = async (viewport: typeof viewports[number]) => {
+    await front.setViewportSize(viewport)
+    await front.goto('/')
+    return front.locator('#gallery-invitation-title').evaluate(element => parseFloat(getComputedStyle(element).fontSize))
+  }
+  try {
+    expect((await api.put('/api/admin/site-content', { data: { homeQuoteSize: 100 } })).ok()).toBe(true)
+    const baseline: number[] = []
+    for (const viewport of viewports) baseline.push(await measuredSize(viewport))
+
+    await page.getByRole('link', { name: '文案设置', exact: true }).click()
+    const size = page.getByRole('combobox', { name: '首页引言字号', exact: true })
+    await expect(size).toHaveValue('100')
+    await size.selectOption('120')
+    await page.getByRole('button', { name: '保存网站文案', exact: true }).click()
+    await expect(page.locator('.admin-toast')).toContainText('文案已保存')
+    await page.reload()
+    await expect(size).toHaveValue('120')
+    for (const [index, viewport] of viewports.entries()) {
+      expect((await measuredSize(viewport)) / baseline[index]!).toBeCloseTo(1.2, 2)
+    }
+  } finally {
+    await front.close()
+    await api.put('/api/admin/site-content', { data: original })
+  }
+})
+
 test('persists author identity and topics, returns after publishing, and scrolls only the desktop feed', async ({page,browser}) => {
   test.setTimeout(180000)
   await login(page)

@@ -7,7 +7,6 @@ export type GalleryPhoto = {
   capturedOn: string
   location: string
   note: string
-  caption?: string
   categories: Category[]
   image: PublicImage
   exif: PublicExif

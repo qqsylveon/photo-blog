@@ -1,5 +1,7 @@
 import { onScopeDispose, readonly, ref, type Ref } from 'vue'
-import {ABOUT_CURTAIN_MS} from '~/utils/route-motion-timing'
+import { defaultSiteCopy } from '#shared/notebook'
+import type { AboutRideVariant } from '#shared/types/notebook'
+import { aboutRideDurationMs, ABOUT_RIDE_SETTLE_MS } from '~/utils/route-motion-timing'
 
 export type CurtainPhase = 'idle' | 'preparing' | 'covering' | 'covered' | 'revealing'
 
@@ -35,11 +37,14 @@ export const isCurtainTarget = (path: string): boolean => path === '/gallery' ||
 
 export const createRouteCurtainController = (
   router: CurtainRouter,
-  timing: RouteCurtainTiming = defaultTiming
- ) => {
+  timing: RouteCurtainTiming = defaultTiming,
+  preferredAboutRide: () => AboutRideVariant = () => defaultSiteCopy.aboutRideVariant
+) => {
   const state = ref<CurtainPhase>('idle')
   const target = ref<'gallery' | 'about' | null>(null)
   const snapshot = ref({ html: '', scrollY: 0 })
+  const aboutRide = ref(defaultSiteCopy.aboutRideVariant)
+  const aboutRideKey = ref(0)
   let disposed = false
   let generation = 0, pendingRoute: CurtainRoute | undefined
   const reset = () => {
@@ -57,6 +62,10 @@ export const createRouteCurtainController = (
     if (!isCurtainTarget(to.path) || from.path.startsWith('/admin') || timing.reducedMotion()) return
     pendingRoute = to
     target.value = to.path === '/gallery' ? 'gallery' : 'about'
+    if (target.value === 'about') {
+      aboutRide.value = preferredAboutRide()
+      aboutRideKey.value++
+    }
     snapshot.value = target.value === 'about' ? timing.snapshot?.() ?? { html: '', scrollY: 0 } : { html: '', scrollY: 0 }
     // Signature artwork accompanies navigation; it never adds an artificial route delay.
     state.value = 'covered'
@@ -68,7 +77,8 @@ export const createRouteCurtainController = (
     if (to !== pendingRoute || to.path === from.path) return
     if (failure) { reset(); return }
     pendingRoute = undefined
-    const current = generation, duration = target.value === 'gallery' ? 1100 : ABOUT_CURTAIN_MS
+    const current = generation
+    const duration = target.value === 'gallery' ? 1100 : aboutRideDurationMs(aboutRide.value) + ABOUT_RIDE_SETTLE_MS
     await timing.nextFrame()
     if (disposed || current !== generation) return
     state.value = 'revealing'
@@ -81,6 +91,8 @@ export const createRouteCurtainController = (
     phase: readonly(state) as Readonly<Ref<CurtainPhase>>,
     target: readonly(target),
     snapshot: readonly(snapshot),
+    aboutRide: readonly(aboutRide),
+    aboutRideKey: readonly(aboutRideKey),
     dispose: () => {
       disposed = true
       reset()
@@ -91,12 +103,18 @@ export const createRouteCurtainController = (
   }
 }
 
-export const useRouteCurtain = () => {
+export const useRouteCurtain = (preferredAboutRide?: () => AboutRideVariant) => {
   const serverPhase = readonly(ref<CurtainPhase>('idle')) as Readonly<Ref<CurtainPhase>>
-  if (import.meta.server) return { phase: serverPhase, target: readonly(ref<'gallery' | 'about' | null>(null)), snapshot: readonly(ref({ html: '', scrollY: 0 })) }
+  if (import.meta.server) return {
+    phase: serverPhase,
+    target: readonly(ref<'gallery' | 'about' | null>(null)),
+    snapshot: readonly(ref({ html: '', scrollY: 0 })),
+    aboutRide: readonly(ref(defaultSiteCopy.aboutRideVariant)),
+    aboutRideKey: readonly(ref(0))
+  }
 
-  const controller = createRouteCurtainController(useRouter() as unknown as CurtainRouter)
+  const controller = createRouteCurtainController(useRouter() as unknown as CurtainRouter, defaultTiming, preferredAboutRide)
   onScopeDispose(controller.dispose)
 
-  return { phase: controller.phase, target: controller.target, snapshot: controller.snapshot }
+  return controller
 }

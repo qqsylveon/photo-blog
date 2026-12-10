@@ -49,7 +49,7 @@ describe('gallery page components', () => {
   it('appends a page without duplicating an item already displayed', async () => {
     const page = await createFixtureContentRepository().listGallery({ limit: 3 })
 
-    const merged = mergeGalleryItems(page.items.slice(0, 2), page.items.slice(1))
+    const merged = mergeGalleryItems(page.items.slice(0, 2), [...page.items.slice(1), page.items[2]!])
 
     expect(merged.map(photo => photo.id)).toEqual(['winter-1', 'winter-2', 'winter-3'])
   })

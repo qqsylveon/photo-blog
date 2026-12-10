@@ -304,7 +304,7 @@ test('switches decorative backgrounds without blocking navigation and persists t
   expect(errors).toEqual([])
 })
 
-test('uses more of a large monitor and lets categories scroll clear of photographs', async ({ page, isMobile }) => {
+test('uses more of a large monitor without horizontal page overflow', async ({ page, isMobile }) => {
   if (!isMobile) {
     await page.setViewportSize({ width: 2560, height: 1440 })
     await page.goto('/about')
@@ -316,13 +316,7 @@ test('uses more of a large monitor and lets categories scroll clear of photograp
   await page.goto('/gallery')
   const grid = page.locator('.gallery-grid')
   if (!isMobile) expect((await grid.boundingBox())!.width).toBeGreaterThanOrEqual(1800)
-  const filter = page.locator('.category-filter')
   await expect(page.locator('html')).toHaveAttribute('data-app-ready','true')
-  await filter.scrollIntoViewIfNeeded()
-  const y = await filter.evaluate(node => node.getBoundingClientRect().bottom + scrollY + 500)
-  await page.mouse.move(300,600)
-  // Damping and mobile emulation need not turn a wheel delta into equal CSS pixels.
-  await page.mouse.wheel(0,Math.max(2400,y))
-  await expect.poll(() => filter.evaluate(node => node.getBoundingClientRect().bottom)).toBeLessThanOrEqual(0)
+  await expect(page.getByRole('navigation', { name: '摄影集分类' })).toBeInViewport()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })

@@ -1,12 +1,23 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { createHash, randomUUID } from 'node:crypto'
 import { z } from 'zod'
-import { defaultSiteCopy, postTopics } from '../../shared/notebook'
+import { defaultSiteCopy, homeQuoteSizes, postTopics } from '../../shared/notebook'
 import type { AdminPost, PostPage, PublicPost, SiteCopy } from '../../shared/types/notebook'
 import type { PhotoAsset } from '../../shared/types/admin'
 
 const text = (max: number) => z.string().trim().max(max)
-const copySchema = z.object({ homeQuote: text(400).min(1), homeLinkLabel: text(24).min(1), aboutTitle: text(40).min(1), aboutStatement: text(200), aboutBody: text(4000), authorName: text(40).min(1), authorTagline: text(160), authorAvatar:z.string().max(65536).regex(/^(?:|data:image\/webp;base64,[A-Za-z0-9+/]+={0,2})$/) }).partial().strict()
+const copySchema = z.object({
+  homeQuote: text(400).min(1),
+  homeQuoteSize: z.literal(homeQuoteSizes),
+  homeLinkLabel: text(24).min(1),
+  aboutTitle: text(40).min(1),
+  aboutRideVariant: z.enum(['pelican', 'cyclist']),
+  aboutStatement: text(200),
+  aboutBody: text(4000),
+  authorName: text(40).min(1),
+  authorTagline: text(160),
+  authorAvatar: z.string().max(65536).regex(/^(?:|data:image\/webp;base64,[A-Za-z0-9+/]+={0,2})$/),
+}).partial().strict()
 const postSchema = z.object({ title: text(120), body: text(10000), topic: text(80).min(1), imageIds: z.array(z.string().uuid()).max(9).refine(ids => new Set(ids).size === ids.length), status: z.enum(['draft', 'published']), visibility: z.enum(['public', 'private']) }).strict().refine(post => Boolean(post.body || post.imageIds.length), { message: '请填写正文或添加图片' })
 type PostRow = { payload: string; total?: number }
 

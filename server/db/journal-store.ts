@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
-import { fixtureCategories, fixturePhotos, fixtureSettings } from '../fixtures/content'
+import { fixtureCategories, fixtureHeroPhotoId, fixturePhotos } from '../fixtures/content'
 import { sanitizeExif } from '../media/exif-policy'
 import { migrateFlatPhotos } from './migrate-flat-photos'
 import { upgradePhotoMetadata } from './upgrade-photo-metadata'
@@ -11,7 +11,7 @@ import { DuplicatePhotoError } from '../media/photo-identity'
 import { clearPublicationStaging, queuePublicationCleanup } from '../media/media-cleanup'
 import { publicGalleryImage } from '../media/public-gallery-image'
 import { assertMediaId } from '../media/media-keys'
-import type { GalleryPhoto, PublicSettings } from '../../app/types/content'
+import type { GalleryPhoto, PublicExif, PublicSettings } from '../../app/types/content'
 import type { AdminCategory, AdminPhoto, AdminSettings, PhotoAsset } from '../../shared/types/admin'
 
 const text = (max: number) => z.string().trim().max(max)
@@ -43,7 +43,7 @@ export class JournalStore {
         "CREATE INDEX IF NOT EXISTS photo_content_hash ON photos(json_extract(payload,'$.contentHash'));"
       ].join('\n'))
       if (!this.db.prepare("SELECT 1 FROM metadata WHERE key='initialized'").get()) this.transaction(() => {
-        this.db.prepare('INSERT INTO settings VALUES(1,?)').run(JSON.stringify({ heroMode: 'manual', heroPhotoId: seed ? fixtureSettings.heroPhoto?.id : null, lastValidHeroPhoto: null }))
+        this.db.prepare('INSERT INTO settings VALUES(1,?)').run(JSON.stringify({ heroMode: 'manual', heroPhotoId: seed ? fixtureHeroPhotoId : null, lastValidHeroPhoto: null }))
         for (const [position, category] of fixtureCategories.entries()) this.saveCategory({ ...category, active: true, position })
         if (seed) for (const [position, photo] of fixturePhotos.entries()) {
           const record: AdminPhoto = { id: photo.id, title: photo.title, capturedOn: photo.capturedOn, note: photo.note, location: photo.location, caption: photo.caption ?? '', categorySlugs: photo.categories.map(item => item.slug), image: photo.image, exif: sanitizeExif(photo.exif), processingStatus: 'ready', status: photo.status, position, updatedAt: photo.capturedOn + 'T00:00:00Z', ...(photo.status === 'published' ? { publishedAt: photo.capturedOn + 'T00:00:00Z' } : {}) }
@@ -110,6 +110,16 @@ export class JournalStore {
     this.writePhoto(photo); return photo
   }
   updatePhoto(id: string, input: unknown): AdminPhoto { return this.transaction(() => this.updateOne(id, input)) }
+  updatePhotoExif(id: string, exif: PublicExif): PublicExif {
+    return this.transaction(() => {
+      const photo = this.getPhoto(id)
+      if (!photo || photo.status === 'deleted') throw new Error('照片不存在')
+      photo.exif = { ...sanitizeExif(photo.exif), ...sanitizeExif(exif) }
+      photo.updatedAt = new Date().toISOString()
+      this.writePhoto(photo)
+      return photo.exif
+    })
+  }
   updatePhotos(ids: string[], input: unknown, publications = new Map<string, string>()): AdminPhoto[] {
     const selected = z.array(text(100).min(1)).min(1).max(1000).refine(ids => new Set(ids).size === ids.length).parse(ids)
     return this.transaction(() => selected.map(id => this.updateOne(id, input, publications.get(id))))
@@ -147,7 +157,7 @@ export class JournalStore {
   publicPhotos(): GalleryPhoto[] {
     const categories = this.listCategories().filter(category => category.active)
     return this.listPhotos().filter(photo => photo.status === 'published' && photo.processingStatus === 'ready' && photo.image).map(photo => ({
-      id: photo.id, title: photo.title, capturedOn: photo.capturedOn, location: photo.location, note: photo.note, caption: photo.caption,
+      id: photo.id, title: photo.title, capturedOn: photo.capturedOn, location: photo.location, note: photo.note,
       categories: categories.filter(category => photo.categorySlugs.includes(category.slug)).map(({ slug, name }) => ({ slug, name })),
       image: publicGalleryImage(photo), exif: sanitizeExif(photo.exif), viewCount: this.viewTotal(photo.id)
     }))

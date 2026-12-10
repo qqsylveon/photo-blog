@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type PropType } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch, type PropType } from 'vue'
 
 import type { PhotoContext } from '~/types/content'
+import { pageScrollLockKey } from '~/utils/page-scroll-lock'
 import ExifPanel from './ExifPanel.vue'
 
 const props = defineProps({
@@ -10,6 +11,7 @@ const props = defineProps({
   originScrollY: { type: Number as PropType<number | null>, default: null }
 })
 const emit = defineEmits<{ close: []; navigate: [photoId: string] }>()
+const setPageScrollLocked = inject(pageScrollLockKey, () => {})
 
 const dialog = ref<HTMLElement | null>(null)
 const closeButton = ref<HTMLButtonElement | null>(null)
@@ -36,7 +38,7 @@ let previousOverflow = ''
 let previousPosition = ''
 let previousTop = ''
 let previousWidth = ''
-let previousScrollY = 0
+let previousScrollY: number | null = null
 let stopOpenWatch: (() => void) | undefined
 
 const previousId = computed(() => {
@@ -113,19 +115,23 @@ const activate = async () => {
   document.body.style.position = 'fixed'
   document.body.style.top = `-${previousScrollY}px`
   document.body.style.width = '100%'
+  setPageScrollLocked(true)
   window.addEventListener('keydown', onKeydown)
   await nextTick()
-  closeButton.value?.focus()
+  closeButton.value?.focus({ preventScroll: true })
   prefetchAdjacent()
 }
 
 const deactivate = () => {
+  if (previousScrollY === null) return
   window.removeEventListener('keydown', onKeydown)
   document.body.style.overflow = previousOverflow
   document.body.style.position = previousPosition
   document.body.style.top = previousTop
   document.body.style.width = previousWidth
-  window.scrollTo(0, previousScrollY)
+  setPageScrollLocked(false)
+  window.scrollTo({ left: 0, top: previousScrollY, behavior: 'instant' })
+  previousScrollY = null
   previousFocus?.focus({ preventScroll: true })
   previousFocus = null
 }
@@ -190,7 +196,7 @@ onBeforeUnmount(() => {
         <div>
           <p class="eyebrow">{{ String(context.index + 1).padStart(2, '0') }} / {{ String(context.siblings.length).padStart(2, '0') }}</p>
           <h2>{{ context.photo.title || context.photo.image.alt || '照片' }}</h2>
-          <p v-if="context.photo.caption" class="photo-lightbox__caption">{{ context.photo.caption }}</p>
+          <p v-if="context.photo.note" class="photo-lightbox__note">{{ context.photo.note }}</p>
         </div>
         <ExifPanel :exif="context.photo.exif" />
         <p class="photo-lightbox__views">{{ displayedViews }} 次查看</p>

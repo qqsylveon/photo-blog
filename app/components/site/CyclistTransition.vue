@@ -1,9 +1,14 @@
 <script setup lang="ts">
 import { onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import artwork from '~/assets/artwork/cyclist.svg?raw'
-import { cyclingFrame, legPose } from '~/utils/cycling-geometry'
-import { ABOUT_RIDE_MS } from '~/utils/route-motion-timing'
-const props = defineProps<{ snapshot: { html: string; scrollY: number }; running: boolean }>()
+import { cyclingFrame } from '~/utils/cycling-geometry'
+import { createCyclingSprite } from '~/utils/cycling-sprite'
+import { aboutRideDurationMs } from '~/utils/route-motion-timing'
+import type { AboutRideVariant } from '#shared/types/notebook'
+
+const props = withDefaults(defineProps<{ snapshot: { html: string; scrollY: number }; running: boolean; variant?: AboutRideVariant }>(), { variant: 'pelican' })
+const variant = props.variant
+const duration = aboutRideDurationMs(variant)
 const root = ref<HTMLElement | null>(null), source = ref<HTMLElement | null>(null), surface = ref<HTMLElement | null>(null), bike = ref<HTMLElement | null>(null), ambient = ref<HTMLCanvasElement | null>(null), primer = ref<HTMLElement | null>(null)
 let raf = 0, start = 0
 let draw: (elapsed: number) => void = () => {}
@@ -22,22 +27,9 @@ onMounted(() => {
     }
     primer.value.append(primerCopy)
   }
-  const svg = bike.value!.querySelector('svg')!, crank = svg.querySelector<SVGGElement>('.crank')!
-  svg.insertBefore(crank, svg.querySelector('.rider--far'))
-  crank.innerHTML = '<circle cx="232" cy="176" r="12" stroke-width="5"/><path class="crank-arms" stroke-width="5"/><path class="pedal-near" stroke="#334038" stroke-width="4"/><path class="pedal-far" stroke="#334038" stroke-width="4"/>'
-  const legs = ['near', 'far'].map(side => {
-    const rig = svg.querySelector(`.rider-upper--${side}`)!
-    rig.removeAttribute('class')
-    rig.innerHTML = '<path class="thigh" fill="none" stroke="#d38b64" stroke-width="14" stroke-linecap="round"/><path class="shorts" fill="none" stroke="#18221e" stroke-width="20" stroke-linecap="round"/><path class="calf" fill="none" stroke="#d38b64" stroke-width="12" stroke-linecap="round"/><g class="foot"><path d="M7 -15L7 -6" stroke="#e7e1d5" stroke-width="10" stroke-linecap="round"/><path d="M-14 -6Q-17 -2 -15 0H15Q20 0 16 -4L6 -9Z" fill="#f0e8d9"/><path d="M-15 0H16" stroke="#68766c" stroke-width="2"/></g>'
-    return {
-      side,
-      thigh: rig.querySelector('.thigh')!, shorts: rig.querySelector('.shorts')!,
-      calf: rig.querySelector('.calf')!, foot: rig.querySelector('.foot')!,
-      pedal: crank.querySelector(`.pedal-${side}`)!
-    }
-  })
-  const arms = crank.querySelector('.crank-arms')!, wheels = [...svg.querySelectorAll<SVGElement>('.wheel')]
+  const drawSprite = createCyclingSprite(bike.value!.querySelector('svg')!, variant)
   let width = 0, height = 0, spriteWidth = 0, motions: Animation[] = []
+  const frameAt = (elapsed: number) => cyclingFrame(width, spriteWidth, elapsed, duration)
   let appearanceDirty = true, appearanceAnimating = false
   const syncAppearance = () => {
     if (primerCopy && livePrimer) {
@@ -68,7 +60,7 @@ onMounted(() => {
     }
   }
   const travelFrames = () => {
-    const first = cyclingFrame(width, spriteWidth, 0), last = cyclingFrame(width, spriteWidth, ABOUT_RIDE_MS)
+    const first = frameAt(0), last = frameAt(duration)
     return [
       [source.value!, [first, last].map(frame => ({ transform: `translate3d(${frame.seam - first.seam}px,0,0)` }))],
       [surface.value!, [first, last].map(frame => ({ transform: `translate3d(${first.seam - frame.seam}px,0,0)` }))],
@@ -76,7 +68,7 @@ onMounted(() => {
     ] as const
   }
   const setTravel = (elapsed: number) => {
-    const frame = cyclingFrame(width, spriteWidth, elapsed), offset = frame.seam - cyclingFrame(width, spriteWidth, 0).seam
+    const frame = frameAt(elapsed), offset = frame.seam - frameAt(0).seam
     source.value!.style.transform = `translate3d(${offset}px,0,0)`
     surface.value!.style.transform = `translate3d(${-offset}px,0,0)`
     bike.value!.style.transform = `translate3d(${frame.x}px,-55%,0)`
@@ -98,24 +90,14 @@ onMounted(() => {
     source.value.style.clipPath = `polygon(${points.join(',')})`
     surface.value.style.width = `${width}px`
     if (motions.length) travelFrames().forEach(([, frames], index) => (motions[index]!.effect as KeyframeEffect).setKeyframes([...frames]))
-    else setTravel(props.running ? Math.min(ABOUT_RIDE_MS, performance.now() - start) : 0)
+    else setTravel(props.running ? Math.min(duration, performance.now() - start) : 0)
   }
   draw = elapsed => {
     if (!bike.value) return
-    const frame = cyclingFrame(width, spriteWidth, elapsed)
+    const frame = frameAt(elapsed)
     if (!motions.length) setTravel(elapsed)
     bike.value.style.visibility = frame.finished ? 'hidden' : 'visible'
-    arms.setAttribute('d', `M${frame.far.x} ${frame.far.y}L${frame.near.x} ${frame.near.y}`)
-    for (const { side, thigh, shorts, calf, foot, pedal: pedalPath } of legs) {
-      const pedal = side === 'near' ? frame.near : frame.far
-      const { hip, knee, ankle } = legPose(side === 'near' ? { x: 276, y: 71 } : { x: 272, y: 69 }, pedal)
-      thigh.setAttribute('d', `M${hip.x} ${hip.y}L${knee.x} ${knee.y}`)
-      shorts.setAttribute('d', `M${hip.x} ${hip.y}L${hip.x + (knee.x - hip.x) * .6} ${hip.y + (knee.y - hip.y) * .6}`)
-      calf.setAttribute('d', `M${knee.x} ${knee.y}L${ankle.x} ${ankle.y}`)
-      foot.setAttribute('transform', `translate(${pedal.x} ${pedal.y})`)
-      pedalPath.setAttribute('d', `M${pedal.x - 10} ${pedal.y + 2}h20`)
-    }
-    wheels.forEach(wheel => { wheel.style.transform = `rotate(${frame.angle * 180 / Math.PI}deg)` })
+    drawSprite(frame)
   }
   begin = () => {
     motions.forEach(motion => motion.cancel()); motions = []
@@ -124,7 +106,7 @@ onMounted(() => {
     if (typeof source.value!.animate === 'function') {
       const origin = document.timeline.currentTime
       motions = travelFrames().map(([node, frames]) => {
-        const motion = node.animate([...frames], { duration: ABOUT_RIDE_MS, easing: 'linear', fill: 'both' })
+        const motion = node.animate([...frames], { duration, easing: 'linear', fill: 'both' })
         motion.startTime = origin
         return motion
       })
@@ -140,13 +122,13 @@ onMounted(() => {
 })
 function tick(now: number) {
   if (now - lastPaint >= 1000 / 30) { paintAmbient(); lastPaint = now }
-  if (props.running) draw(Math.min(ABOUT_RIDE_MS, now - start))
-  if (!props.running || now - start < ABOUT_RIDE_MS) raf = requestAnimationFrame(tick)
+  if (props.running) draw(Math.min(duration, now - start))
+  if (!props.running || now - start < duration) raf = requestAnimationFrame(tick)
 }
 watch(() => props.running, running => { if (running) begin() }, { flush: 'post' })
 onBeforeUnmount(() => { cancelAnimationFrame(raf); cleanup() })
 </script>
-<template><div ref="root" class="cyclist-scene"><div ref="source" class="cycling-source" inert><div ref="surface" class="cycling-source-surface"><div ref="primer" class="cycling-primer" aria-hidden="true"/><canvas ref="ambient" class="cycling-ambient" aria-hidden="true"/><div class="cycling-source-content" :style="{ transform: `translateY(-${snapshot.scrollY}px)` }" v-html="snapshot.html" /></div></div><div ref="bike" class="cycling-rider" v-html="artwork" /></div></template>
+<template><div ref="root" class="cyclist-scene" :data-ride-variant="variant"><div ref="source" class="cycling-source" inert><div ref="surface" class="cycling-source-surface"><div ref="primer" class="cycling-primer" aria-hidden="true"/><canvas ref="ambient" class="cycling-ambient" aria-hidden="true"/><div class="cycling-source-content" :style="{ transform: `translateY(-${snapshot.scrollY}px)` }" v-html="snapshot.html" /></div></div><div ref="bike" class="cycling-rider" v-html="artwork" /></div></template>
 <style>
 .cyclist-scene { position:absolute; inset:0; overflow:hidden; }
 .cycling-source { position:absolute; inset:0; background:var(--color-bg); overflow:hidden; will-change:transform; contain:paint; }

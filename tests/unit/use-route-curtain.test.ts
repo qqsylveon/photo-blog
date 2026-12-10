@@ -54,11 +54,28 @@ describe('route curtain targets', () => {
 })
 
 describe('createRouteCurtainController', () => {
-  it('releases the shorter about signature after2300ms',async()=>{
-    const fake=createRouter(),wait=vi.fn(()=>Promise.resolve())
-    createRouteCurtainController(fake.router,{nextFrame:()=>Promise.resolve(),wait,reducedMotion:()=>false})
-    await fake.before('/about');await fake.after('/about')
-    expect(wait).toHaveBeenCalledWith(2300)
+  it('uses the pelican by default and finishes with the existing 100 ms settling time', async () => {
+    const fake = createRouter(), wait = vi.fn(() => Promise.resolve())
+    const controller = createRouteCurtainController(fake.router, { nextFrame: () => Promise.resolve(), wait, reducedMotion: () => false })
+    await fake.before('/about')
+    expect(controller.aboutRide.value).toBe('pelican')
+    await fake.after('/about')
+    expect(wait).toHaveBeenCalledWith(1800)
+  })
+
+  it('keeps the chosen 2.2 second rider for the entire current navigation', async () => {
+    const fake = createRouter(), wait = vi.fn(() => Promise.resolve())
+    let variant: 'cyclist' | 'pelican' = 'cyclist'
+    const controller = createRouteCurtainController(fake.router, { nextFrame: () => Promise.resolve(), wait, reducedMotion: () => false }, () => variant)
+    await fake.before('/about')
+    variant = 'pelican'
+    expect(controller.aboutRide.value).toBe('cyclist')
+    await fake.after('/about')
+    expect(wait).toHaveBeenLastCalledWith(2300)
+    await fake.before('/about', '/gallery')
+    expect(controller.aboutRide.value).toBe('pelican')
+    await fake.after('/about', '/gallery')
+    expect(wait).toHaveBeenLastCalledWith(1800)
   })
   it('lets gallery navigation continue immediately and runs its short signature over the destination', async () => {
     const fake = createRouter()

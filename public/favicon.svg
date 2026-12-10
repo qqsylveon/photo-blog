@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <clipPath id="print-window">
+      <rect x="19.5" y="20.5" width="23" height="22" rx="1.5"/>
+    </clipPath>
+  </defs>
+  <rect x="3" y="3" width="58" height="58" rx="15" fill="#785568" stroke="#a67e93" stroke-width="2"/>
+  <rect x="23" y="13" width="27" height="33" rx="3" fill="#acccba" transform="rotate(15 36.5 29.5)"/>
+  <g transform="rotate(-12 31 33)">
+    <rect x="15.4" y="16.4" width="31.2" height="35" rx="3" fill="#f0eee7"/>
+    <g clip-path="url(#print-window)">
+      <rect x="19.5" y="20.5" width="23" height="22" fill="#88aa9c"/>
+      <circle cx="34.7" cy="27.1" r="3.25" fill="#f2dfad"/>
+      <path d="m17.8 40.2 9.2-10 6.3 6.7 4.7-4.8 6.6 7.1v5.2H17.8Z" fill="#37584d"/>
+    </g>
+  </g>
+</svg>

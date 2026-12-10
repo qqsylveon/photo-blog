@@ -37,6 +37,27 @@ describe('notebook copy and independent posts', () => {
     expect(() => store.saveCopy({ homeQuote: '' })).toThrow()
     expect(() => store.saveCopy({ administrator: 'secret' })).toThrow()
   })
+  it('defaults existing homepage copy to the original font size and persists an allowed scale', () => {
+    const store = setup()
+    store.db.prepare('INSERT INTO site_copy VALUES(1,?)').run(JSON.stringify({ homeQuote: '原有引言' }))
+
+    expect(store.getCopy()).toMatchObject({ homeQuote: '原有引言', homeQuoteSize: 100 })
+    store.saveCopy({ homeQuoteSize: 115 })
+    expect(new NotebookStore(store.db).getCopy()).toMatchObject({ homeQuote: '原有引言', homeQuoteSize: 115 })
+    for (const size of [79, 103, 125, '115']) {
+      expect(() => store.saveCopy({ homeQuoteSize: size })).toThrow()
+    }
+    expect(store.getCopy().homeQuoteSize).toBe(115)
+  })
+  it('defaults older site settings to the pelican and persists switching back to the cyclist', () => {
+    const store = setup()
+    store.db.prepare('INSERT INTO site_copy VALUES(1,?)').run(JSON.stringify({ aboutTitle: '我的介绍' }))
+
+    expect(store.getCopy().aboutRideVariant).toBe('pelican')
+    store.saveCopy({ aboutRideVariant: 'cyclist' })
+    expect(new NotebookStore(store.db).getCopy()).toMatchObject({ aboutTitle: '我的介绍', aboutRideVariant: 'cyclist' })
+    expect(() => store.saveCopy({ aboutRideVariant: 'unknown' })).toThrow()
+  })
   it('exposes only published public posts and projects no private fields or original keys', () => {
     const store = setup()
     store.savePost(null, draft)

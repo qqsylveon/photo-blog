@@ -25,3 +25,10 @@ export type AdminPhoto = PhotoAsset & {
 export type AdminCategory = { slug: string; name: string; active: boolean; position: number }
 export type AdminSettings = { heroMode: 'manual' | 'latest'; heroPhotoId: string | null; featuredPhotoIds?: string[] }
 export type BulkPhotoResult = { photos: AdminPhoto[]; alreadyPublished: number }
+export type PhotoPublicationProgress =
+  | { type: 'preparing'; id: string; copied: number; total: number }
+  | { type: 'ready' | 'skipped'; id: string }
+  | { type: 'committing' }
+export type PhotoPublicationEvent = PhotoPublicationProgress
+  | { type: 'done'; alreadyPublished: number }
+  | { type: 'failed'; message: string }

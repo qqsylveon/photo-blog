@@ -1,5 +1,52 @@
 import {expect,test} from '@playwright/test'
 test.use({actionTimeout:15000})
+
+test('loads photo counts before showing numbers and selects cards only in the current filter', async ({ page }) => {
+  await page.goto('/admin/login')
+  await expect(page.locator('html')).toHaveAttribute('data-app-ready', 'true')
+  await page.getByLabel('用户名', { exact: true }).fill('local-e2e-owner')
+  await page.getByLabel('密码', { exact: true }).fill('Only-for-isolated-tests-2026!')
+  await page.getByRole('button', { name: /创建账号并进入|^登录$/ }).click()
+  await expect(page.getByRole('heading', { name: '照片管理' })).toBeVisible()
+  await page.getByRole('link', { name: '动态', exact: true }).click()
+  await expect(page.getByRole('heading', { name: '动态', exact: true })).toBeVisible()
+  const image = { src: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"/>', width: 600, height: 900, alt: '测试照片' }
+  const photos = [
+    { id: 'draft-photo', title: '待发布照片', status: 'draft', processingStatus: 'ready', image },
+    { id: 'published-photo', title: '公开照片', status: 'published', processingStatus: 'ready', image },
+  ]
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/api/admin/photos', async route => {
+    await gate
+    await route.fulfill({ json: photos })
+  })
+  await page.getByRole('link', { name: '照片', exact: true }).click()
+  try {
+    await expect(page.getByRole('heading', { name: '照片管理' })).toBeVisible()
+    await expect(page.locator('.admin-stats strong')).toHaveCount(0)
+    await expect(page.locator('.admin-stats [aria-hidden=true]')).toHaveCount(3)
+  } finally {
+    release()
+  }
+  await expect(page.locator('.admin-stats strong')).toHaveText(['2', '1', '1'])
+  const filters = page.getByRole('group', { name: '按发布状态筛选' })
+  await filters.getByRole('button', { name: '草稿', exact: true }).click()
+  await expect(filters.getByRole('button', { name: '草稿', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  const draft = page.locator('[data-admin-photo-id=draft-photo]')
+  await expect(draft).toBeVisible()
+  await expect(page.locator('[data-admin-photo-id=published-photo]')).toHaveCount(0)
+  await draft.getByRole('heading').click()
+  await expect(draft.getByRole('checkbox')).toBeChecked()
+  await draft.getByRole('heading').click()
+  await expect(draft.getByRole('checkbox')).not.toBeChecked()
+  await draft.getByRole('checkbox').check()
+  await filters.getByRole('button', { name: '已发布', exact: true }).click()
+  await expect(draft).toHaveCount(0)
+  await expect(page.locator('[data-admin-photo-id=published-photo]')).toBeVisible()
+  await expect(page.getByText('已选 0 张', { exact: true })).toBeVisible()
+})
+
 test('shows pending admin lists and restores saved editor copy after a delayed fetch',async({page})=>{
   test.setTimeout(90000)
   await page.goto('/admin/login')

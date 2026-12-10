@@ -23,6 +23,28 @@ function setup() {
   return { store, storage, add }
 }
 describe('private-first gallery publication', () => {
+  it('reports actual per-photo preparation, including completed copies and skipped photos, before committing', async () => {
+    const { store, storage, add } = setup(), published = add(), draft = add()
+    await updateGalleryPhotos(store, [published.id], { status: 'published' }, storage)
+    const onProgress = vi.fn(event => {
+      expect(store.getPhoto(draft.id)!.status).toBe('draft')
+      if (event.type === 'preparing' && event.copied === 1) {
+        const newFiles = [...storage.objects.keys()].filter(key => key.startsWith(`public:gallery/${draft.id}/`))
+        expect(newFiles).toHaveLength(1)
+      }
+    })
+    await updateGalleryPhotos(store, [published.id, draft.id], { status: 'published' }, storage, onProgress)
+    expect(onProgress.mock.calls.map(([event]) => event)).toEqual([
+      { type: 'skipped', id: published.id },
+      { type: 'preparing', id: draft.id, copied: 0, total: 3 },
+      { type: 'preparing', id: draft.id, copied: 1, total: 3 },
+      { type: 'preparing', id: draft.id, copied: 2, total: 3 },
+      { type: 'preparing', id: draft.id, copied: 3, total: 3 },
+      { type: 'ready', id: draft.id },
+      { type: 'committing' },
+    ])
+    expect(store.getPhoto(draft.id)!.status).toBe('published')
+  })
   it('durably records cleanup intent before public writes and protects live staging from the cleanup worker', async () => {
     const { store, storage, add } = setup(), photo = add()
     const put = storage.put.bind(storage)

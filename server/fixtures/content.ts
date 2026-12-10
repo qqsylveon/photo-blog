@@ -1,4 +1,4 @@
-import type { Category, GalleryPhoto, PublicSettings } from '../../app/types/content'
+import type { Category, GalleryPhoto } from '../../app/types/content'
 
 export const fixtureCategories: Category[] = [
   {
@@ -11,7 +11,7 @@ export const fixtureCategories: Category[] = [
   }
 ]
 
-export const fixturePhotos: (GalleryPhoto & { status: 'published' | 'draft' })[] = [
+export const fixturePhotos: (GalleryPhoto & { caption?: string; status: 'published' | 'draft' })[] = [
   {
     "id": "winter-1",
     "caption": "山风越过枯草。",
@@ -205,5 +205,4 @@ export const fixturePhotos: (GalleryPhoto & { status: 'published' | 'draft' })[]
   }
 ]
 
-const { status: _status, ...heroPhoto } = fixturePhotos[0]!
-export const fixtureSettings: PublicSettings = { heroMode: 'manual', heroPhoto, lastValidHeroPhoto: heroPhoto }
+export const fixtureHeroPhotoId = fixturePhotos[0]!.id

@@ -4,6 +4,8 @@ import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { JournalStore } from '../../server/db/journal-store'
+import { createSqliteContentRepository } from '../../server/repositories/sqlite-content-repository'
+import { getHomePageModel } from '../../server/services/public-content-service'
 
 const stores: JournalStore[] = [], directories: string[] = []
 afterEach(() => { vi.useRealTimers(); for (const store of stores.splice(0)) store.db.close(); for (const path of directories.splice(0)) rmSync(path, { recursive: true, force: true }) })
@@ -34,6 +36,23 @@ describe('independent photos', () => {
     initial.createPhoto(asset('saved')); initial.updatePhoto('saved', { note: '保留这段文字', status: 'published' }); initial.db.close()
     const reopened = new JournalStore(path, true); stores.push(reopened)
     expect(reopened.listPhotos()).toHaveLength(1); expect(reopened.publicPhotos()[0]).toMatchObject({ id: 'saved', note: '保留这段文字' })
+  })
+  it('publishes the photo note while keeping the stored caption private', async () => {
+    const db = store()
+    db.createPhoto(asset('a'))
+    db.updatePhoto('a', { title: '照片标题', note: '给访客的随笔', caption: '仅管理员可见的说明', alt: '图片替代文本', status: 'published' })
+    db.updateSettings({ heroPhotoId: 'a', featuredPhotoIds: ['a'] })
+
+    const repository = createSqliteContentRepository(db)
+    const gallery = await repository.listGallery({ limit: 10 })
+    const detail = await repository.getPhotoContext('a')
+    const home = await getHomePageModel(repository)
+    expect(db.getPhoto('a')?.caption).toBe('仅管理员可见的说明')
+    expect(gallery.items[0]).toMatchObject({ title: '照片标题', image: { alt: '图片替代文本' } })
+    for (const photo of [gallery.items[0], detail?.photo, detail?.siblings[0], home.photos[0], home.settings.heroPhoto, home.settings.lastValidHeroPhoto]) {
+      expect(photo).toMatchObject({ id: 'a', note: '给访客的随笔' })
+      expect(photo).not.toHaveProperty('caption')
+    }
   })
   it('publishes and withdraws individual photos without affecting another upload', () => {
     const db = store(); db.createPhoto(asset('a')); db.createPhoto(asset('b'))

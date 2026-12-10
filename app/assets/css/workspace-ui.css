@@ -247,7 +247,7 @@
   .theme-selector__choice::after { content:none!important; }
   .theme-selector__label { display:none; }
   .theme-selector__choice .ui-icon { width:16px; height:16px; }
-  .gallery-invitation h1 { font-size:clamp(1.25rem,6vw,1.65rem); }
+  .gallery-invitation h1 { --home-quote-base-size:clamp(1.25rem,6vw,1.65rem); }
   .moment-card,.admin-photo-card,.admin-moment-item { backdrop-filter:blur(4px); -webkit-backdrop-filter:blur(4px); }
 }
 @media(prefers-reduced-motion:reduce) {

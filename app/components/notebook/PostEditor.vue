@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { postTopics } from '#shared/notebook'
 import type { AdminPost, PostImage } from '../../../shared/types/notebook'
-import { MAX_PHOTO_BYTES } from '#shared/media'
+import { MAX_PHOTO_BYTES, PHOTO_ACCEPT, PHOTO_FORMATS } from '#shared/media'
 const props = defineProps<{ postId?: string }>()
 const { data: existing,pending:loadPending, error: loadError } = props.postId ? await useFetch<AdminPost>(`/api/admin/posts/${props.postId}`,{lazy:true}) : { data: ref<AdminPost | null>(null),pending:ref(false), error: ref(null) }
 const {data:topics,pending:topicsPending,error:topicError}=await useFetch<Record<string,string>>('/api/admin/post-topics',{lazy:true,default:()=>({...postTopics})})
@@ -64,7 +64,7 @@ async function save(status: 'draft' | 'published') {
         <label>标题（可选）<input v-model="form.title" maxlength="120" placeholder="给今天起个名字，也可以留空"></label>
         <label>正文<textarea v-model="form.body" rows="12" maxlength="10000" placeholder="今天发生了什么，想到了什么……支持换行、表情和纯文字。"></textarea></label>
         <div v-if="images.length" class="admin-post-images"><div v-for="(asset, index) in images" :key="asset.id" data-post-upload><img :src="asset.image.src" alt="动态配图预览"><button type="button" :aria-label="`移除第${index + 1}张图片`" @click="images.splice(index, 1)"><UiIcon name="close"/></button></div></div>
-        <label class="admin-post-upload admin-upload-tile"><UiIcon name="image"/><strong>{{ uploading?'正在处理图片…':'添加动态图片' }}</strong><span>点选照片，记录这一刻的样子</span><input aria-label="添加动态图片" type="file" accept="image/jpeg,image/png,image/webp" multiple :disabled="images.length >= 9" @change="upload"><small>{{ images.length }} / 9 张 · 每张最大40MB · JPEG、PNG、WebP</small></label>
+        <label class="admin-post-upload admin-upload-tile"><UiIcon name="image"/><strong>{{ uploading?'正在处理图片…':'添加动态图片' }}</strong><span>点选照片，记录这一刻的样子</span><input aria-label="添加动态图片" type="file" :accept="PHOTO_ACCEPT" multiple :disabled="images.length >= 9" @change="upload"><small>{{ images.length }} / 9 张 · 每张最大40MB · {{ PHOTO_FORMATS }}</small></label>
       </fieldset>
       <aside class="admin-post-publish">
         <div class="admin-publish-heading">发布设置<span>文字与照片，都是日常</span></div>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { GalleryPage } from '~/types/content'
+import type { GalleryPage, GalleryPhoto } from '~/types/content'
 import { mergeGalleryItems } from '~/utils/gallery'
 
 const route = useRoute()
@@ -19,16 +19,24 @@ const { data, pending, error: loadError, refresh } = await useAsyncData(
   { lazy:true, watch: [activeCategory] }
 )
 
-const items = ref(data.value?.items ?? [])
+// Independent column groups keep already displayed photos from being rebalanced.
+const pages = ref<GalleryPhoto[][]>([mergeGalleryItems([], data.value?.items ?? [])])
+const hasPhotos = computed(() => Boolean(pages.value[0]?.length))
 const nextCursor = ref(data.value?.nextCursor ?? null)
 const loadingMore = ref(false)
 const moreError=ref('')
 const categories=ref(data.value?.categories??[])
 let generation=0
-watch(activeCategory,()=>{generation++;items.value=[];nextCursor.value=null;loadingMore.value=false;moreError.value=''})
+watch(activeCategory,()=>{
+  generation++
+  pages.value=[[]]
+  nextCursor.value=null
+  loadingMore.value=false
+  moreError.value=''
+}, { flush: 'sync' })
 
 watch(data, (page) => {
-  items.value = page?.items ?? []
+  pages.value = [mergeGalleryItems([], page?.items ?? [])]
   nextCursor.value = page?.nextCursor ?? null
   if(page)categories.value=page.categories
 })
@@ -51,8 +59,10 @@ const loadMore = async () => {
       }
     })
     if(currentGeneration!==generation)return
-    items.value = mergeGalleryItems(items.value, page.items)
-    nextCursor.value = page.nextCursor
+    const displayed = pages.value.flat()
+    const newPhotos = mergeGalleryItems(displayed, page.items).slice(displayed.length)
+    if (newPhotos.length) pages.value.push(newPhotos)
+    nextCursor.value = page.nextCursor === cursor ? null : page.nextCursor
   } catch {
     if(currentGeneration===generation)moreError.value='照片没有加载出来，可以再试一次。'
   } finally {
@@ -81,9 +91,18 @@ useSeoMeta({
       :active-category="activeCategory"
     />
 
-    <UiSkeleton v-if="pending && !items.length" variant="gallery" label="正在加载照片" :count="6"/>
-    <UiEmptyState v-else-if="loadError && !items.length" art="error" title="照片暂时没有加载出来。" description="连接可能有些慢，重新加载即可继续观看。"><button class="admin-secondary" @click="refresh()">重新加载照片</button></UiEmptyState>
-    <GalleryGrid v-else :items="items" :filtered="Boolean(activeCategory)" :interactive="galleryReady" @select="lightbox.openPhoto" />
+    <UiSkeleton v-if="pending && !hasPhotos" variant="gallery" label="正在加载照片" :count="6"/>
+    <UiEmptyState v-else-if="loadError && !hasPhotos" art="error" title="照片暂时没有加载出来。" description="连接可能有些慢，重新加载即可继续观看。"><button class="admin-secondary" @click="refresh()">重新加载照片</button></UiEmptyState>
+    <template v-else>
+      <GalleryGrid
+        v-for="(photos, index) in pages"
+        :key="index"
+        :items="photos"
+        :filtered="Boolean(activeCategory)"
+        :interactive="galleryReady"
+        @select="lightbox.openPhoto"
+      />
+    </template>
 
     <UiSkeleton v-if="loadingMore" variant="gallery" label="正在加载更多照片" :count="3"/>
     <div v-if="nextCursor" class="gallery-more">

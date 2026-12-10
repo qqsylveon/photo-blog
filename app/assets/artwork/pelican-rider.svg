@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="240" viewBox="0 0 480 240">
+  <defs>
+    <linearGradient id="pelican-plumage" x1=".23" y1="0" x2=".62" y2="1">
+      <stop stop-color="#fffbee"/>
+      <stop offset=".57" stop-color="#e9ede2"/>
+      <stop offset="1" stop-color="#acc0b5"/>
+    </linearGradient>
+    <linearGradient id="pelican-wing" x1=".25" y1="0" x2=".86" y2="1">
+      <stop stop-color="#f5f3e9"/>
+      <stop offset="1" stop-color="#b9c9bc"/>
+    </linearGradient>
+    <linearGradient id="pelican-pouch" x1=".18" y1="0" x2=".76" y2="1">
+      <stop stop-color="#ead099"/>
+      <stop offset=".57" stop-color="#dba676"/>
+      <stop offset="1" stop-color="#b77c5a"/>
+    </linearGradient>
+    <linearGradient id="pelican-bill" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#f5e3bb"/>
+      <stop offset="1" stop-color="#d1a773"/>
+    </linearGradient>
+  </defs>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <path d="M283 59C257 55 237 65 210 80C191 90 175 95 156 98Q153 101 157 104L166 104C194 102 213 93 238 89L278 78Z"
+      fill="#93a99e" stroke="#657d73" stroke-width="1.65"/>
+    <path d="M156 101Q172 100 188 93M164 104Q179 102 192 97"
+      fill="none" stroke="#daE1d4" stroke-width="1.65"/>
+    <path d="M301 70Q324 68 345 73L338 78L351 77Q342 88 319 93L303 89Z"
+      fill="#536e64" stroke="#405d54" stroke-width="1.6"/>
+    <path d="M324 78L341 77M325 82L340 80" fill="none" stroke="#99afa1" stroke-width="1.4"/>
+    <path d="M207 31C204 24 207 16 213 11C222 4 233 7 239 15C245 23 242 32 239 40C234 50 236 56 246 62C258 54 274 55 290 58C307 62 320 70 327 79C334 89 321 99 306 102Q292 107 277 102C260 101 248 95 238 85C226 73 221 61 220 50Q211 44 207 31Z"
+      fill="url(#pelican-plumage)" stroke="#738c82" stroke-width="1.75"/>
+    <path d="M211 14Q217 8 228 9L227 7Q238 8 242 21M240 39Q234 52 243 61"
+      fill="none" stroke="#fffaf0" stroke-width="3.1"/>
+    <path d="M218 44C218 49 212 55 203 59C184 67 160 59 139 50L113 44C134 47 153 44 171 40C182 37 194 32 209 31Z"
+      fill="url(#pelican-pouch)" stroke="#93694e" stroke-width="1.7"/>
+    <path d="M137 47C161 52 185 57 203 47M160 55C176 61 194 58 207 51"
+      fill="none" stroke="#f1cc9c" stroke-width="1.6" opacity=".76"/>
+    <path d="M211 26C197 23 174 30 151 34L119 39Q109 41 111 45Q115 47 132 44C158 42 185 39 204 34L216 32Z"
+      fill="url(#pelican-bill)" stroke="#947756" stroke-width="1.4"/>
+    <path d="M112 44C136 42 174 37 203 30" fill="none" stroke="#9b7753" stroke-width="1.15"/>
+    <path d="M117 42C138 39 166 35 190 29" fill="none" stroke="#fff4d2" stroke-width="1.2" opacity=".8"/>
+    <ellipse cx="195.4" cy="29.3" rx="2.1" ry=".8" fill="#9a7452" transform="rotate(-12 195.4 29.3)"/>
+    <path d="M212 20Q219 14 227 19Q228 26 221 30L212 29L208 25Z" fill="#dbc092"/>
+    <path d="M218 16Q222 14 229 17" fill="none" stroke="#f5e6ca" stroke-width="1.7"/>
+    <circle cx="221" cy="22.1" r="3.5" fill="#22352e"/>
+    <circle cx="220" cy="21.05" r="1.02" fill="#fff9e8"/>
+    <path d="M226 48C227 61 233 75 243 85M234 58C237 68 245 77 251 79"
+      fill="none" stroke="#9bad9f" stroke-width="1.7" opacity=".8"/>
+    <path d="M293 71C284 59 265 62 249 69C230 77 210 87 190 92L160 97Q155 98 156 102L171 102L163 106L187 103C212 102 231 95 254 88C272 85 288 81 295 76Z"
+      fill="url(#pelican-wing)" stroke="#6f887e" stroke-width="1.75"/>
+    <path d="M161 101L189 97M172 103L200 98M188 102L217 94M207 96L229 87M229 89Q246 83 257 76M249 84Q271 80 282 72"
+      fill="none" stroke="#8da398" stroke-width="1.36"/>
+    <path d="M235 80Q250 71 268 68M244 87Q256 80 264 78" fill="none" stroke="#f9f7ed" stroke-width="1.9"/>
+    <path d="M270 94Q277 98 287 99L283 103L276 102ZM293 93Q311 90 320 83L326 84Q322 94 304 100Z"
+      fill="#8fa59a" opacity=".62"/>
+    <path d="M251 91Q257 94 262 94M255 96L263 98M266 99L271 100M294 98Q306 97 313 93"
+      fill="none" stroke="#f3f1e7" stroke-width="1.55"/>
+  </g>
+</svg>

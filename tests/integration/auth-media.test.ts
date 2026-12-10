@@ -35,6 +35,31 @@ describe('administrator authentication', () => {
 })
 
 describe('local private originals and public derivatives', () => {
+  it('uploads a native HEVC photo and reads its embedded EXIF before generating public WebP files', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'journal-heic-')); dirs.push(directory)
+    const input = await readFile(new URL('../fixtures/phone-exif.heic', import.meta.url))
+    const photo = await processLocalPhoto(input, randomUUID(), 'IMG_4088.HEIC', directory)
+    expect(photo.exif).toEqual({
+      camera: 'Apple iPhone 15 Pro Max',
+      lens: 'iPhone 15 Pro Max back triple camera 6.765mm f/1.78',
+      focalLengthMm: 6.765, aperture: 1.78, iso: 640, shutter: '1/25', capturedAt: '2025-02-28T18:06:00+08:00',
+    })
+    expect(photo.image).toMatchObject({ width: 80, height: 60, alt: 'IMG_4088' })
+    expect(await readFile(join(directory, 'private', photo.originalKey!))).toEqual(input)
+    const derivative = await sharp(await readFile(join(directory, 'public', photo.id, '1280.webp'))).metadata()
+    expect(derivative).toMatchObject({ format: 'webp', width: 80, height: 60 })
+    expect(derivative.exif).toBeUndefined()
+  })
+
+  it('reads an EXIF block embedded in a WebP uploaded from a phone export', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'journal-webp-exif-')); dirs.push(directory)
+    const input = await sharp({ create: { width: 60, height: 40, channels: 3, background: '#758577' } })
+      .withExif({ IFD0: { Make: 'Google', Model: 'Pixel' }, IFD2: { DateTimeOriginal: '2025:02:28 18:06:00' } })
+      .webp().toBuffer()
+    const photo = await processLocalPhoto(input, randomUUID(), 'exported.webp', directory)
+    expect(photo.exif).toMatchObject({ camera: 'Google Pixel', capturedAt: '2025-02-28T18:06:00' })
+  })
+
   it.each(['UTC', 'Asia/Shanghai'])('preserves original camera time and offset on a %s server', async (timezone) => {
     const previousTimezone = process.env.TZ
     process.env.TZ = timezone

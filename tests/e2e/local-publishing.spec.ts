@@ -1,5 +1,52 @@
 import { expect, test } from '@playwright/test'
+import { randomBytes } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import sharp from 'sharp'
+
+test('imports phone EXIF into a published photo without replacing its image or edited fields', async ({ page, request }) => {
+  await page.goto('/admin/login')
+  await expect(page.locator('html')).toHaveAttribute('data-app-ready', 'true')
+  await page.getByLabel('用户名', { exact: true }).fill('local-e2e-owner')
+  await page.getByLabel('密码', { exact: true }).fill('Only-for-isolated-tests-2026!')
+  await page.getByRole('button', { name: /创建账号并进入|^登录$/ }).click()
+  await expect(page.getByRole('heading', { name: '照片管理' })).toBeVisible()
+  const api = page.request
+  const background = '#' + randomBytes(3).toString('hex')
+  const original = await sharp({ create: { width: 73, height: 51, channels: 3, background } }).jpeg().toBuffer()
+  const upload = await api.post('/api/admin/photos', { headers: { 'x-file-name': 'photo-without-exif.jpg' }, data: original })
+  expect(upload.ok(), await upload.text()).toBe(true)
+  const { id } = await upload.json()
+  const path = '/api/admin/photos/' + id
+  try {
+    const saved = await api.patch(path, { data: { status: 'published', capturedOn: '2025-03-01', location: '手动填写的地点' } })
+    expect(saved.ok()).toBe(true)
+    const before = await saved.json()
+    expect(before.exif).toEqual({})
+    expect((await request.post(path + '/exif', { data: original })).status()).toBe(401)
+    await page.goto('/admin/photos/' + id)
+    await expect(page.locator('html')).toHaveAttribute('data-app-ready', 'true')
+    await page.getByLabel('照片标题', { exact: true }).fill('仍在编辑的标题')
+    const phone = await readFile(new URL('../fixtures/phone-exif.heic', import.meta.url))
+    await page.getByLabel('从原图导入 EXIF').setInputFiles({ name: 'IMG_4088.HEIC', mimeType: 'image/heic', buffer: phone }, { timeout: 15000 })
+    await expect(page.getByRole('status').filter({ hasText: '拍摄信息已更新' })).toBeVisible()
+    await expect(page.getByLabel('照片标题', { exact: true })).toHaveValue('仍在编辑的标题')
+
+    const endpoint = '/api/public/photos/' + id
+    const { photo } = await (await request.get(endpoint)).json()
+    expect(photo).toMatchObject({
+      id, capturedOn: '2025-03-01', location: '手动填写的地点',
+      exif: { camera: 'Apple iPhone 15 Pro Max', capturedAt: '2025-02-28T18:06:00+08:00', iso: 640 },
+      image: { src: before.image.src, width: 73, height: 51 },
+    })
+    expect(photo.exif).not.toHaveProperty('GPSLatitude')
+    expect((await api.post(path + '/exif', { data: original })).status()).toBe(422)
+    expect((await (await request.get(endpoint)).json()).photo).toEqual(photo)
+    await page.goto('/gallery?photo=' + id)
+    await expect(page.getByRole('dialog', { name: '照片详情' }).getByText('Apple iPhone 15 Pro Max', { exact: true })).toBeVisible()
+  } finally {
+    await api.delete(path)
+  }
+})
 
 test('uploads independent photos, edits and publishes them separately, and preserves privacy', async ({ page, request, browser }) => {
   test.setTimeout(120_000)
@@ -29,7 +76,18 @@ test('uploads independent photos, edits and publishes them separately, and prese
     { name: 'landscape.png', mimeType: 'image/png', buffer: landscape },
     { name: 'invalid.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('not an image') }
   ])
-  try { await expect(page.locator('#batch-photos')).toBeDisabled(); await expect(page.getByRole('button', { name: '发布所选' })).toBeDisabled() } finally { release() }
+  try {
+    await expect(page.locator('#batch-photos')).toBeDisabled()
+    await expect(page.getByRole('button', { name: '发布所选' })).toBeDisabled()
+    await page.getByRole('link', { name: '动态', exact: true }).click()
+    await expect(page).toHaveURL(/\/admin\/posts$/)
+    await page.getByRole('link', { name: '照片', exact: true }).click()
+    await expect(page.locator('.admin-upload-list')).toContainText('portrait.jpg')
+    await expect(page.locator('.admin-upload-list')).toContainText('等待上传')
+    await expect(page.locator('#batch-photos')).toBeDisabled()
+  } finally {
+    release()
+  }
   await expect(page.locator('.admin-notices[role=status]')).toContainText('已上传 2 张独立照片')
   await expect(page.locator('.admin-notices[role=status]')).toContainText('已跳过 1 张重复照片')
   const duplicate = await (await duplicateUpload).json()
@@ -51,8 +109,13 @@ test('uploads independent photos, edits and publishes them separately, and prese
   await cardA().getByRole('button', { name: '编辑', exact: true }).click()
   await expect(page.getByRole('heading', { name: '编辑照片' })).toBeVisible()
   await page.getByLabel('照片标题', { exact: true }).fill('独立照片A')
-  await page.getByLabel('地点', { exact: true }).fill('旧街')
+  await page.getByRole('button', { name: '地点', exact: true }).click()
+  await page.getByLabel('省级行政区').selectOption({ label: '浙江省' })
+  await page.getByLabel('市级行政区').selectOption({ label: '杭州市' })
+  await page.getByLabel('区县').selectOption({ label: '西湖区' })
+  await page.getByRole('button', { name: '使用地点', exact: true }).click()
   await page.getByLabel('简短随笔').fill('属于这一张照片的文字')
+  await page.getByLabel('照片说明（仅后台）').fill('只给管理员的备注')
   await page.getByLabel('人像', { exact: true }).check()
   await page.getByRole('button', { name: '发布照片', exact: true }).click()
   await expect(page.locator('.admin-notices[role=status]')).toContainText('这张照片已发布')
@@ -60,6 +123,7 @@ test('uploads independent photos, edits and publishes them separately, and prese
   expect((await (await api.get('/api/admin/photos/' + b.id)).json()).status).toBe('draft')
   await page.getByRole('link', { name: '← 所有照片' }).click()
   await expect(cardA()).toContainText('独立照片A')
+  await expect(cardA()).toContainText('浙江省 杭州市 西湖区')
   await expect(cardA().locator('.admin-photo-status')).toHaveAttribute('data-status', 'published')
   await expect(cardB().locator('.admin-photo-status')).toHaveAttribute('data-status', 'draft')
   const badgeColor = async (card: ReturnType<typeof cardA>) => card.locator('.admin-photo-status').evaluate(node => getComputedStyle(node).backgroundColor)
@@ -95,6 +159,8 @@ test('uploads independent photos, edits and publishes them separately, and prese
   const publicPhotos = (await (await request.get('/api/public/gallery')).json()).items
   expect(publicPhotos.map((photo: any) => photo.id)).toEqual([b.id, a.id])
   expect(JSON.stringify(publicPhotos)).not.toMatch(/originalKey|storyId|storySlug|coverPhotoId/)
+  expect(publicPhotos[1]).toMatchObject({ note: '属于这一张照片的文字' })
+  expect(publicPhotos[1]).not.toHaveProperty('caption')
   expect((await request.get('/media/' + a.id + '/original')).status()).toBe(404)
   await page.locator('#batch-photos').setInputFiles([{ name: 'published-photo-renamed.jpg', mimeType: 'image/jpeg', buffer: portrait }])
   await expect(page.locator('.admin-notices[role=status]')).toContainText('已跳过 1 张重复照片')
@@ -104,6 +170,8 @@ test('uploads independent photos, edits and publishes them separately, and prese
   try {
     await publicPage.goto('/gallery?photo=' + a.id)
     await expect(publicPage.getByRole('dialog', { name: '照片详情' })).toBeVisible()
+    await expect(publicPage.getByText('属于这一张照片的文字', { exact: true })).toBeVisible()
+    await expect(publicPage.getByText('只给管理员的备注')).toHaveCount(0)
     await expect(publicPage.getByText('2026-08-19 12:37')).toBeVisible()
     await expect(publicPage.locator('.photo-lightbox__views')).toContainText('1 次查看')
     expect(await (await visitor.request.post('/api/public/photos/' + a.id + '/view')).json()).toEqual({ total: 1, counted: false })
@@ -134,6 +202,63 @@ test('uploads independent photos, edits and publishes them separately, and prese
   await page.getByRole('button', { name: '退出', exact: true }).click()
   await expect(page).toHaveURL(/\/admin\/login$/)
   expect((await page.request.get('/api/admin/photos')).status()).toBe(401)
+})
+
+test('shows batch publication progress through completion with an already published photo', async ({ page }) => {
+  await page.goto('/admin/login')
+  await expect(page.locator('html')).toHaveAttribute('data-app-ready', 'true')
+  await page.getByLabel('用户名', { exact: true }).fill('local-e2e-owner')
+  await page.getByLabel('密码', { exact: true }).fill('Only-for-isolated-tests-2026!')
+  await page.getByRole('button', { name: /创建账号并进入|^登录$/ }).click()
+  await expect(page.getByRole('heading', { name: '照片管理' })).toBeVisible()
+  const ids: string[] = []
+  try {
+    for (const [index, background] of ['#779a85', '#aa9879'].entries()) {
+      const data = await sharp({ create: { width: 82 + index, height: 87, channels: 3, background } }).png().toBuffer()
+      const result = await page.request.post('/api/admin/photos', {
+        headers: { 'content-type': 'application/octet-stream', 'x-file-name': `batch-progress-${index}.png` },
+        data,
+      })
+      expect(result.ok()).toBe(true)
+      ids.push((await result.json()).id)
+    }
+    expect((await page.request.patch('/api/admin/photos/' + ids[0], { data: { status: 'published' } })).ok()).toBe(true)
+    await page.reload()
+    await expect(page.locator('html')).toHaveAttribute('data-app-ready', 'true')
+    for (const id of ids) await page.locator(`[data-admin-photo-id="${id}"]`).getByRole('checkbox').check()
+    let releaseRequest!: () => void
+    const gate = new Promise<void>(resolve => { releaseRequest = resolve })
+    await page.route('**/api/admin/photos/bulk', async route => { await gate; await route.continue() })
+    const sent = page.waitForResponse(response => response.url().endsWith('/api/admin/photos/bulk'))
+    const progress = page.getByRole('region', { name: '发布进度' })
+    await page.getByRole('button', { name: '发布所选', exact: true }).click()
+    try {
+      await expect(progress.getByRole('progressbar')).toHaveAttribute('value', '0')
+      await expect(progress).toContainText('已处理 0 / 2 张')
+      await expect(progress).toContainText('等待发布')
+      await expect(page.getByRole('button', { name: '发布所选', exact: true })).toBeDisabled()
+    } finally {
+      releaseRequest()
+      await sent
+    }
+    const response = await sent
+    expect(response.headers()['content-type']).toContain('application/x-ndjson')
+    expect(response.headers()['x-accel-buffering']).toBe('no')
+    const events = (await response.text()).trim().split('\n').map(line => JSON.parse(line))
+    expect(events).toEqual([
+      { type: 'skipped', id: ids[0] },
+      { type: 'ready', id: ids[1] },
+      { type: 'committing' },
+      { type: 'done', alreadyPublished: 1 },
+    ])
+    await expect(progress.getByRole('progressbar')).toHaveAttribute('value', '2')
+    await expect(progress).toContainText('已发布 1 张，跳过 1 张')
+    await expect(progress.getByRole('listitem').filter({ hasText: 'batch-progress-0' })).toContainText('已发布，已跳过')
+    await expect(progress.getByRole('listitem').filter({ hasText: 'batch-progress-1' })).toContainText('已发布')
+    await expect(page.locator(`[data-admin-photo-id="${ids[1]}"]`).locator('.admin-photo-status')).toHaveAttribute('data-status', 'published')
+  } finally {
+    for (const id of ids) await page.request.delete('/api/admin/photos/' + id)
+  }
 })
 
 test('public navigation uses the iris and cyclist transitions and clears narrow viewports', async ({ page }) => {
