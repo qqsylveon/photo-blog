@@ -1,13 +1,17 @@
 <script setup lang="ts">
 import type { AdminCategory } from '../../../shared/types/admin'
-definePageMeta({ layout: 'admin', middleware: 'admin' })
+definePageMeta({ layout: 'admin', middleware: 'admin', keepalive: true, scrollToTop: false })
 const { data: categories,pending:loadPending,error:loadError, refresh } = await useFetch<AdminCategory[]>('/api/admin/categories',{lazy:true})
 const name = ref(''), slug = ref(''), error = ref(''), message = ref(''),busy=ref(false)
 const nameInput=ref<HTMLInputElement|null>(null)
 async function save(category: AdminCategory) {
   if(busy.value||loadPending.value||loadError.value)return
   busy.value=true;error.value = ''; message.value = ''
-  try { await $fetch('/api/admin/categories', { method: 'PUT', body: category }); await refresh(); message.value = '分类已保存' } catch (cause: any) { error.value = cause.data?.statusMessage || '保存失败，请重新登录' }
+  try {
+    await $fetch('/api/admin/categories', { method: 'PUT', body: category })
+    await Promise.all([refresh(), refreshNuxtData('photo-category-options')])
+    message.value = '分类已保存'
+  } catch (cause: any) { error.value = cause.data?.statusMessage || '保存失败，请重新登录' }
   finally{busy.value=false}
 }
 async function create() { if (!name.value || !slug.value) return; await save({ name: name.value, slug: slug.value, active: true, position: categories.value?.length || 0 }); if (!error.value) { name.value = ''; slug.value = '' } }

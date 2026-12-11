@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import type { PostImage, PostPage, PublicPost } from '../../shared/types/notebook'
+definePageMeta({ keepalive: true, scrollToTop: false })
+const galleryLink = inject('galleryLink', '/gallery')
 const { data: copy } = await useSiteCopy()
 const { data: feed, pending:feedPending, error: loadError, refresh } = await useFetch<PostPage>('/api/public/posts', { lazy:true, default: () => ({ items: [], nextCursor: null }) })
 const loadingMore = ref(false), moreError = ref(''), selected = ref<{ images: PostImage[]; index: number } | null>(null)
@@ -7,6 +9,7 @@ const paragraphs = computed(() => copy.value.aboutBody.split(/\n\s*\n/).filter(B
 const readable = useReadingVisibility()
 const feedScroller=ref<HTMLElement|null>(null)
 useNotebookScroll(feedScroller)
+onDeactivated(() => { selected.value = null })
 async function more() {
   if (!feed.value.nextCursor || loadingMore.value) return
   loadingMore.value = true; moreError.value = ''
@@ -38,7 +41,7 @@ useSeoMeta({
           <UiEmptyState v-else-if="loadError" art="error" title="动态暂时没有加载出来。" description="稍等一下，或重新加载试试。"><button class="admin-secondary" @click="refresh()">重新加载</button></UiEmptyState>
           <template v-else>
             <NotebookMomentCard v-for="post in feed.items" :key="post.id" :post="post" :author="copy.authorName" :avatar="copy.authorAvatar" :readable="readable" @images="showImages"/>
-            <UiEmptyState v-if="!feed.items.length" class="moments-empty" title="留一处地方，给正在发生的生活。" description="新的记录，会慢慢写在这里。"><NuxtLink to="/gallery" class="admin-secondary">先看看照片</NuxtLink></UiEmptyState>
+            <UiEmptyState v-if="!feed.items.length" class="moments-empty" title="留一处地方，给正在发生的生活。" description="新的记录，会慢慢写在这里。"><NuxtLink :to="galleryLink" class="admin-secondary">先看看照片</NuxtLink></UiEmptyState>
             <UiSkeleton v-if="loadingMore" variant="feed" label="正在加载更早的动态" :count="1"/>
             <button v-if="feed.nextCursor" class="moments-more" :disabled="loadingMore" @click="more">{{ loadingMore ? '正在翻阅…' : '看看更早的记录' }}</button><p v-if="moreError" role="alert">{{ moreError }}</p>
           </template>

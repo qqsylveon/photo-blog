@@ -1,5 +1,5 @@
 <script setup lang="ts">
-definePageMeta({ layout: false })
+definePageMeta({ layout: 'login' })
 useSeoMeta({ title: '管理登录 — PHOTO JOURNAL', robots: 'noindex, nofollow' })
 const { data: state } = await useFetch('/api/admin/auth/state')
 const username = ref(''), password = ref(''), busy = ref(false), error = ref('')

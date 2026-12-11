@@ -116,4 +116,34 @@ describe('notebook copy and independent posts', () => {
     expect(() => store.savePost(null, { ...draft, visibility: 'friends' })).toThrow()
     expect(store.db.prepare("SELECT name FROM sqlite_master WHERE name='photos'").get()).toBeUndefined()
   })
+  it('stores structured formatting and uses the original emoji in public and plain-text views', () => {
+    const store = setup()
+    const bodyDoc = {
+      type: 'doc', content: [
+        { type: 'heading', attrs: { level: 2 }, content: [
+          { type: 'text', text: '春日骑行 🚴🏻‍♂️', marks: [{ type: 'bold' }] }
+        ] },
+        { type: 'paragraph', content: [{ type: 'text', text: '沿途见花 🌸' }, { type: 'hardBreak' }, { type: 'text', text: '带上相机 📷' }] }
+      ]
+    }
+    const saved = store.savePost(null, { ...draft, body: '', bodyDoc, status: 'published' })
+    const publicPost = new NotebookStore(store.db).publicPost(saved.id)
+    expect(publicPost).toMatchObject({ body: '春日骑行 🚴🏻‍♂️\n沿途见花 🌸\n带上相机 📷', bodyDoc })
+    expect(store.getPost(store.savePost(null, draft).id)).not.toHaveProperty('bodyDoc')
+  })
+  it('validates rich text document types, attributes, and total text length before saving', () => {
+    const store = setup()
+    const textNode = { type: 'text', text: 'a' }
+    const content = (...nodes: unknown[]) => ({ type: 'doc', content: nodes })
+    for (const bodyDoc of [
+      content({ type: 'image', attrs: { src: 'https://example.invalid/image.png' } }),
+      content({ type: 'paragraph', attrs: { class: 'outside-allowlist' }, content: [textNode] }),
+      content({ type: 'paragraph', content: [{ ...textNode, marks: [{ type: 'link' }] }] }),
+      content({ type: 'paragraph', content: [{ type: 'text', text: 'a'.repeat(5001) }, { type: 'text', text: '中'.repeat(5000) }] }),
+      content({ type: 'paragraph', content: [{ type: 'text', text: '  ' }] })
+    ]) {
+      expect(() => store.savePost(null, { ...draft, bodyDoc })).toThrow()
+    }
+    expect(store.listAdminPosts()).toEqual([])
+  })
 })

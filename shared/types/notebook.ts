@@ -1,4 +1,5 @@
 import type { PublicImage } from '../../app/types/content'
+import type { PostDocument } from '../post-document'
 export type AboutRideVariant = 'pelican' | 'cyclist'
 export type SiteCopy = {
   homeQuote: string; homeQuoteSize: number; homeLinkLabel: string; aboutTitle: string; aboutStatement: string
@@ -6,6 +7,6 @@ export type SiteCopy = {
   aboutRideVariant: AboutRideVariant
 }
 export type PostImage = { id: string; image: PublicImage }
-export type PublicPost = { id: string; title: string; body: string; topic: string; topicLabel?: string; images: PostImage[]; publishedAt: string; updatedAt: string; viewCount: number }
+export type PublicPost = { id: string; title: string; body: string; bodyDoc?: PostDocument; topic: string; topicLabel?: string; images: PostImage[]; publishedAt: string; updatedAt: string; viewCount: number }
 export type AdminPost = PublicPost & { imageIds: string[]; status: 'draft' | 'published' | 'deleted'; visibility: 'public' | 'private'; createdAt: string }
 export type PostPage = { items: PublicPost[]; nextCursor: string | null }

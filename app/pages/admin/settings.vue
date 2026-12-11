@@ -4,8 +4,8 @@ import type { GalleryPhoto } from '~/types/content'
 import type { SiteCopy } from '../../../shared/types/notebook'
 import { defaultSiteCopy, homeQuoteSizes } from '#shared/notebook'
 import { aboutRideDurationMs } from '~/utils/route-motion-timing'
-definePageMeta({ layout: 'admin', middleware: 'admin' })
-const { data,pending:featuredPending,error:featuredLoadError,refresh:reloadFeatured } = await useFetch<AdminSettings & { photos: GalleryPhoto[] }>('/api/admin/settings',{lazy:true})
+definePageMeta({ layout: 'admin', middleware: 'admin', keepalive: true, scrollToTop: false })
+const { data,pending:featuredPending,error:featuredLoadError,refresh:reloadFeatured } = await useFetch<AdminSettings & { photos: GalleryPhoto[] }>('/api/admin/settings',{key:'admin-settings',lazy:true})
 const featuredReady=computed(()=>Boolean(data.value&&!featuredPending.value&&!featuredLoadError.value))
 const message = ref(''), error = ref(''), saving = ref(false)
 const featuredIds = ref((data.value?.featuredPhotoIds ?? []).filter(id => data.value?.photos.some(photo => photo.id === id)))

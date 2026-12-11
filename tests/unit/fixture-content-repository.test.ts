@@ -29,6 +29,15 @@ describe('flat fixture repository', () => {
     expect(page.items.map(photo => photo.id)).toEqual(['winter-1', 'winter-2', 'winter-3'])
     expect(page.categories).toEqual([{ slug: 'portrait', name: '人像' }, { slug: 'nature', name: '自然' }])
   })
+  it('keeps the viewer in the same public category and order as the grid', async () => {
+    const repository = createFixtureContentRepository()
+    const page = await repository.listGallery({ category: 'nature', limit: 24 })
+    const context = await repository.getPhotoContext('winter-2', 'nature')
+    expect(context?.siblings).toEqual(page.items)
+    expect(context?.index).toBe(1)
+    expect(await repository.getPhotoContext('river-1', 'nature')).toBeNull()
+    expect(await repository.getPhotoContext('draft-1', 'nature')).toBeNull()
+  })
   it('navigates the full gallery instead of stopping at a former batch boundary', async () => {
     const context = await createFixtureContentRepository().getPhotoContext('winter-3')
     expect(context?.siblings.map(photo => photo.id)).toEqual(['winter-1', 'winter-2', 'winter-3', 'river-1', 'river-2'])

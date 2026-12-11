@@ -1,15 +1,13 @@
 import { expect, test } from '@playwright/test'
 import sharp from 'sharp'
 import { randomUUID } from 'node:crypto'
+import { createWorkspaceLogin } from './helpers/workspace-login'
+
+const login = createWorkspaceLogin()
 
 test('accepts 32 MB through the uploader and 40 MB through the API, preserving private previews', async ({ page, browser }) => {
   test.setTimeout(180_000)
-  await page.goto('/admin/login')
-  await expect(page.locator('html')).toHaveAttribute('data-app-ready', 'true')
-  await page.getByLabel('用户名', { exact: true }).fill('local-e2e-owner')
-  await page.getByLabel('密码', { exact: true }).fill('Only-for-isolated-tests-2026!')
-  await page.getByRole('button', { name: /创建账号并进入|^登录$/ }).click()
-  await expect(page.getByRole('heading', { name: '照片管理' })).toBeVisible()
+  await login(page)
   await expect(page.locator('.admin-dropzone')).toContainText('40MB')
   const visitor = await browser.newContext(), ids: string[] = []
   try {

@@ -26,7 +26,7 @@ const cardSrcset = computed(() => gridSrcset(props.photo.image.srcset))
     <ProgressiveImage
       :src="photo.image.src"
       :srcset="cardSrcset"
-      sizes="(max-width: 680px) 94vw, (max-width: 1100px) 48vw, 32vw"
+      sizes="(max-width: 720px) 94vw, (max-width: 1100px) 48vw, 32vw"
       :width="photo.image.width"
       :height="photo.image.height"
       :alt="photo.image.alt"

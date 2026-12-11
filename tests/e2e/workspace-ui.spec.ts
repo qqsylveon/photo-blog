@@ -1,18 +1,21 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 import sharp from 'sharp'
 import { resolve } from 'node:path'
-test.use({actionTimeout:15000})
-async function login(page: Page) {
-  await page.goto('/admin/login')
-  await expect(page.locator('html')).toHaveAttribute('data-app-ready','true')
-  await page.getByLabel('用户名',{exact:true}).fill('local-e2e-owner')
-  await page.getByLabel('密码',{exact:true}).fill('Only-for-isolated-tests-2026!')
-  await page.getByRole('button',{name:/创建账号并进入|^登录$/}).click()
-  await expect(page.getByRole('heading',{name:'照片管理'})).toBeVisible()
-}
+import { createWorkspaceLogin } from './helpers/workspace-login'
 
-test('restores each workspace section at its own scroll position after a delayed list load', async ({ page }) => {
-  await login(page)
+const login = createWorkspaceLogin()
+test.use({actionTimeout:15000})
+
+test('restores each workspace section on the first frame without refetching lists or photos', async ({ page }) => {
+  const photos = Array.from({ length: 40 }, (_, index) => ({
+    id: 'cache-' + index, title: '照片 ' + index, status: 'draft', processingStatus: 'ready',
+    image: { src: '/preview-' + index + '.svg', width: 600, height: 400, alt: '预览' }
+  }))
+  await page.route('**/preview-*.svg', route => route.fulfill({
+    contentType: 'image/svg+xml', headers: { 'Cache-Control': 'no-store' },
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400"/>'
+  }))
+  await page.route('**/api/admin/photos', route => route.fulfill({ json: photos }))
   const navigation = page.getByRole('navigation', { name: '管理导航' })
   const open = (name: string) => navigation.getByRole('link', { name, exact: true }).click()
   const scroll = (top: number) => page.evaluate(top => window.scrollTo({ top, behavior: 'instant' }), top)
@@ -24,50 +27,57 @@ test('restores each workspace section at its own scroll position after a delayed
   const categories = Array.from({ length: 30 }, (_, index) => ({
     slug: `scroll-category-${index}`, name: `分类 ${index + 1}`, active: true, position: index
   }))
-  let delayPosts = false
-  let releasePosts!: () => void
-  const pendingPosts = new Promise<void>(resolve => { releasePosts = resolve })
-  await page.route('**/api/admin/posts', async route => {
-    if (delayPosts) await pendingPosts
-    await route.fulfill({ json: posts })
-  })
+  await page.route('**/api/admin/posts', route => route.fulfill({ json: posts }))
   await page.route('**/api/admin/categories', route => route.fulfill({ json: categories }))
-
-  try {
-    await open('动态')
-    await expect(page.locator('.admin-moment-item')).toHaveCount(posts.length)
-    await scroll(1430)
-    expect(await position()).toBe(1430)
-
-    await open('分类')
-    await expect(page.locator('.admin-category-row')).toHaveCount(categories.length)
-    expect(await position()).toBe(0)
-    await scroll(875)
-    expect(await position()).toBe(875)
-
-    await open('文案设置')
-    await expect(page.getByLabel('首页引言', { exact: true })).toBeVisible()
-    expect(await position()).toBe(0)
-
-    delayPosts = true
-    await open('动态')
-    await expect(page.locator('[data-skeleton="list"]')).toBeVisible()
-    await open('分类')
-    await expect(page.locator('.admin-category-row')).toHaveCount(categories.length)
-    await expect.poll(position).toBe(875)
-
-    await open('动态')
-    await expect(page.locator('[data-skeleton="list"]')).toBeVisible()
-    releasePosts()
-    await expect(page.locator('.admin-moment-item')).toHaveCount(posts.length)
-    await expect.poll(position).toBe(1430)
-
-    await open('分类')
-    await expect(page.locator('.admin-category-row')).toHaveCount(categories.length)
-    await expect.poll(position).toBe(875)
-  } finally {
-    releasePosts()
+  await login(page)
+  await expect(page.locator('.admin-photo-card')).toHaveCount(photos.length)
+  await page.getByRole('button', { name: '草稿', exact: true }).click()
+  await scroll(1310)
+  const image = page.locator('[data-admin-photo-id="cache-6"] img')
+  await expect(image).toHaveJSProperty('complete', true)
+  const original = await image.elementHandle()
+  await open('动态')
+  await expect(page.locator('.admin-moment-item')).toHaveCount(posts.length)
+  await scroll(1430)
+  await open('分类')
+  await expect(page.locator('.admin-category-row')).toHaveCount(categories.length)
+  expect(await position()).toBe(0)
+  await scroll(875)
+  await open('文案设置')
+  const quote = page.getByLabel('首页引言', { exact: true })
+  await expect(quote).toBeEnabled()
+  await quote.fill('切换栏目时保留未提交的输入')
+  await scroll(420)
+  const settingsY = await position()
+  const requests: string[] = []
+  page.on('request', req => {
+    const path = new URL(req.url()).pathname
+    if (/^\/api\/admin\/(photos|posts|categories|site-content|settings)$|^\/preview-6\.svg$/.test(path)) requests.push(path)
+  })
+  for (const [name, selector, expected] of [
+    ['照片', '.admin-stats', 1310], ['动态', '.admin-moment-list', 1430],
+    ['分类', '.admin-category-new', 875], ['文案设置', '.admin-copy-editor', settingsY]
+  ] as const) {
+    await page.evaluate(selector => {
+      const frames: number[] = []
+      Object.assign(window, { adminFrames: frames })
+      const sample = () => {
+        if (document.querySelector(selector)) frames.push(document.querySelector('[data-skeleton]') ? -1 : scrollY)
+        if (frames.length < 5) requestAnimationFrame(sample)
+      }
+      requestAnimationFrame(sample)
+    }, selector)
+    await open(name)
+    const frames = () => page.evaluate(() => (window as Window & { adminFrames: number[] }).adminFrames)
+    await expect.poll(async () => (await frames()).length).toBe(5)
+    expect(await frames()).toEqual(Array(5).fill(expected))
+    if (name === '照片') {
+      await expect(page.getByRole('button', { name: '草稿', exact: true })).toHaveAttribute('aria-pressed', 'true')
+      expect(await original!.evaluate(node => node.isConnected)).toBe(true)
+    }
   }
+  await expect(quote).toHaveValue('切换栏目时保留未提交的输入')
+  expect(requests).toEqual([])
 })
 
 test('plays the about rider and duration selected in admin site settings', async ({ baseURL, browser, page }) => {

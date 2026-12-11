@@ -4,6 +4,8 @@ import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch, typ
 import type { PhotoContext } from '~/types/content'
 import { pageScrollLockKey } from '~/utils/page-scroll-lock'
 import ExifPanel from './ExifPanel.vue'
+import PhotoFilmstrip from './PhotoFilmstrip.vue'
+import PhotoViewport from './PhotoViewport.vue'
 
 const props = defineProps({
   open: { type: Boolean, required: true },
@@ -17,7 +19,9 @@ const dialog = ref<HTMLElement | null>(null)
 const closeButton = ref<HTMLButtonElement | null>(null)
 const displayedViews = ref(0)
 let countedPhoto: string | null = null
-let touchStart: { x: number; y: number } | null = null
+const viewport = ref<InstanceType<typeof PhotoViewport> | null>(null)
+let originalId: string | undefined
+let lastId: string | undefined
 async function recordVisiblePhoto(event?: Event) {
   if (typeof window === 'undefined' || !props.open || !props.context) return
   const image = event?.target instanceof HTMLImageElement ? event.target : dialog.value?.querySelector('figure img') as HTMLImageElement | undefined
@@ -26,12 +30,6 @@ async function recordVisiblePhoto(event?: Event) {
   if (image.dataset.lightboxPhotoId !== id) return
   countedPhoto = id
   try { const result = await $fetch<{ total: number }>(`/api/public/photos/${id}/view`, { method: 'POST' }); if (props.context?.photo.id === id) displayedViews.value = result.total } catch { /* Viewing is independent of the optional counter. */ }
-}
-function startTouch(event: TouchEvent) { const point = event.changedTouches[0]; touchStart = point ? { x: point.clientX, y: point.clientY } : null }
-function endTouch(event: TouchEvent) {
-  const point = event.changedTouches[0]
-  if (point && touchStart) { const dx = point.clientX - touchStart.x, dy = point.clientY - touchStart.y; if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) navigate(dx < 0 ? nextId.value : previousId.value) }
-  touchStart = null
 }
 let previousFocus: HTMLElement | null = null
 let previousOverflow = ''
@@ -54,22 +52,11 @@ const nextId = computed(() => {
 })
 
 const navigate = (photoId: string | null) => {
-  if (photoId) emit('navigate', photoId)
-}
-
-const prefetchAdjacent = () => {
-  if (!props.open || !props.context || typeof Image === 'undefined') return
-  const ids = new Set([previousId.value, nextId.value])
-  for (const id of ids) {
-    const photo = props.context.siblings.find(item => item.id === id)
-    if (!photo) continue
-    const image = new Image()
-    image.src = photo.image.src
-  }
+  if (photoId && photoId !== props.context?.photo.id) emit('navigate', photoId)
 }
 
 const focusableElements = () => Array.from(
-  dialog.value?.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])') ?? []
+  dialog.value?.querySelectorAll<HTMLElement>(':is(button, a[href], [tabindex]):not([disabled]):not([tabindex="-1"])') ?? []
 )
 
 const onKeydown = (event: KeyboardEvent) => {
@@ -88,6 +75,11 @@ const onKeydown = (event: KeyboardEvent) => {
     event.preventDefault()
     navigate(previousId.value)
     return
+  }
+  if (!event.ctrlKey && !event.metaKey && !event.altKey) {
+    if (event.key === '+' || event.key === '=') viewport.value?.zoomIn()
+    if (event.key === '-') viewport.value?.zoomOut()
+    if (event.key === '0') viewport.value?.reset()
   }
   if (event.key !== 'Tab') return
 
@@ -110,6 +102,8 @@ const activate = async () => {
   previousPosition = document.body.style.position
   previousTop = document.body.style.top
   previousWidth = document.body.style.width
+  lastId = props.context?.photo.id
+  originalId = props.originScrollY == null ? undefined : lastId
   previousScrollY = props.originScrollY ?? window.scrollY
   document.body.style.overflow = 'hidden'
   document.body.style.position = 'fixed'
@@ -119,7 +113,6 @@ const activate = async () => {
   window.addEventListener('keydown', onKeydown)
   await nextTick()
   closeButton.value?.focus({ preventScroll: true })
-  prefetchAdjacent()
 }
 
 const deactivate = () => {
@@ -130,9 +123,22 @@ const deactivate = () => {
   document.body.style.top = previousTop
   document.body.style.width = previousWidth
   setPageScrollLocked(false)
-  window.scrollTo({ left: 0, top: previousScrollY, behavior: 'instant' })
+  // With no navigation, retain the exact click position. Otherwise put the
+  // final photo in the visible region below the fixed header and category bar.
+  const card = lastId && lastId !== originalId
+    ? document.querySelector<HTMLElement>(`.gallery-card[data-photo-id="${CSS.escape(lastId)}"]`)
+    : null
+  let top = previousScrollY
+  if (card) {
+    const rect = card.getBoundingClientRect()
+    const header = document.querySelector('.site-header')?.getBoundingClientRect().height ?? 0
+    const filter = document.querySelector('.gallery-category-dock')?.getBoundingClientRect().height ?? 0
+    top = window.scrollY + rect.top + rect.height / 2 - (window.innerHeight + header + filter) / 2
+  }
+  window.scrollTo({ left: 0, top, behavior: 'instant' })
   previousScrollY = null
-  previousFocus?.focus({ preventScroll: true })
+  const focus = card ?? previousFocus
+  focus?.focus({ preventScroll: true })
   previousFocus = null
 }
 
@@ -148,7 +154,7 @@ onMounted(() => {
 watch(() => props.context?.photo.id, async () => {
   displayedViews.value = props.context?.photo.viewCount ?? 0
   countedPhoto = null
-  prefetchAdjacent()
+  if (props.context) lastId = props.context.photo.id
   await nextTick()
   void recordVisiblePhoto()
 }, { immediate: true })
@@ -175,21 +181,16 @@ onBeforeUnmount(() => {
         关闭 <span aria-hidden="true">×</span>
       </button>
 
-      <div class="photo-lightbox__stage">
-        <button type="button" class="photo-lightbox__nav is-previous" data-action="previous" aria-label="上一张" @click="navigate(previousId)">←</button>
-        <figure @touchstart.passive="startTouch" @touchend.passive="endTouch">
-          <img
-            :src="context.photo.image.src"
-            :srcset="context.photo.image.srcset"
-            sizes="(max-width: 760px) 96vw, 72vw"
-            :width="context.photo.image.width"
-            :height="context.photo.image.height"
-            :alt="context.photo.image.alt"
-            :data-lightbox-photo-id="context.photo.id"
-            @load="recordVisiblePhoto"
-          >
-        </figure>
-        <button type="button" class="photo-lightbox__nav is-next" data-action="next" aria-label="下一张" @click="navigate(nextId)">→</button>
+      <div class="photo-lightbox__media">
+        <div class="photo-lightbox__stage">
+          <PhotoViewport ref="viewport" :key="context.photo.id" :photo="context.photo"
+            @load="recordVisiblePhoto" @previous="navigate(previousId)" @next="navigate(nextId)" />
+          <template v-if="context.siblings.length > 1">
+            <button type="button" class="photo-lightbox__nav is-previous" data-action="previous" aria-label="上一张" @click="navigate(previousId)">←</button>
+            <button type="button" class="photo-lightbox__nav is-next" data-action="next" aria-label="下一张" @click="navigate(nextId)">→</button>
+          </template>
+        </div>
+        <PhotoFilmstrip :photos="context.siblings" :index="context.index" @select="navigate" />
       </div>
 
       <aside class="photo-lightbox__details">

@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { topicLabel } from '#shared/notebook'
 import type { AdminPost } from '../../../../shared/types/notebook'
-definePageMeta({ layout: 'admin', middleware: 'admin' })
+defineOptions({ name: 'AdminPostLibrary' })
+definePageMeta({ layout: 'admin', middleware: 'admin', keepalive: true, scrollToTop: false })
 const { data: posts,pending:loadPending, refresh, error: loadError } = await useFetch<AdminPost[]>('/api/admin/posts',{key:'admin-posts',lazy:true})
 const message = ref(''), error = ref(''), pendingDelete = ref(''), busy = ref(false)
+onDeactivated(() => { pendingDelete.value = '' })
 async function remove(id: string) {
   busy.value = true; error.value = ''
   try { await $fetch(`/api/admin/posts/${id}`, { method: 'DELETE' }); pendingDelete.value = ''; await refresh(); message.value = '动态已移除，公开页面与配图入口已关闭' }

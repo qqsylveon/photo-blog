@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { topicLabel, formatPostDate } from '#shared/notebook'
 import type { PublicPost } from '../../../shared/types/notebook'
+import PostRichBody from './PostRichBody'
 const props = defineProps<{ post: PublicPost; author: string; avatar?:string; readable: boolean }>()
 const emit = defineEmits<{ images: [post: PublicPost, index: number] }>()
 const root = ref<HTMLElement | null>(null), total = ref(props.post.viewCount)
@@ -32,7 +33,7 @@ onBeforeUnmount(() => { disposed = true; clearTimeout(timer); observer?.disconne
     <NotebookCardOrnament />
     <header class="moment-heading"><UiAuthorAvatar class="moment-avatar" :name="author" :src="avatar"/><div><strong>{{ author }}</strong><time :datetime="post.publishedAt">{{ date }}</time></div><span class="moment-topic">{{ post.topicLabel || topicLabel(post.topic) }}</span></header>
     <h3 v-if="post.title">{{ post.title }}</h3>
-    <p v-if="post.body" class="moment-body">{{ post.body }}</p>
+    <PostRichBody v-if="post.body" :body="post.body" :document="post.bodyDoc" class="moment-body" />
     <div v-if="post.images.length" class="moment-images" :class="{ 'moment-images--single': post.images.length === 1 }">
       <button v-for="(asset, index) in post.images" :key="asset.id" type="button" :aria-label="`查看第${index + 1}张图片`" @click="emit('images', post, index)"><UiProgressiveImage :src="asset.image.src" :srcset="asset.image.srcset" :width="asset.image.width" :height="asset.image.height" :alt="post.title ? `${post.title} · 配图${index + 1}` : `动态配图${index + 1}`" loading="lazy" sizes="(max-width: 720px) 85vw, 680px"/></button>
     </div>

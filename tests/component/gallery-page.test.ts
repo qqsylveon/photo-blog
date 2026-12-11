@@ -30,14 +30,14 @@ describe('gallery page components', () => {
   })
 
   it('shows an accessible empty state for a category with no photos', () => {
-    const wrapper = mount(GalleryGrid, { props: { items: [] } })
+    const wrapper = mount(GalleryGrid, { props: { items: [] }, global: { stubs: { NuxtLink: NuxtLinkStub } } })
 
     expect(wrapper.get('[role="status"]').text()).toContain('暂时没有照片')
   })
 
   it('preserves image ratio and omits the largest lightbox source', async () => {
     const item = (await createFixtureContentRepository().listGallery({ limit: 1 })).items[0]!
-    const wrapper = mount(GalleryGrid, { props: { items: [item] } })
+    const wrapper = mount(GalleryGrid, { props: { items: [item] }, global: { stubs: { NuxtLink: NuxtLinkStub } } })
     const card = wrapper.get('[data-photo-id="winter-1"]')
     const image = card.get('img')
 

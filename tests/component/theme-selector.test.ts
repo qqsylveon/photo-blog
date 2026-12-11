@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 
 import ThemeSelector from '../../app/components/site/ThemeSelector.vue'
+import UiIcon from '../../app/components/ui/Icon.vue'
 
 describe('ThemeSelector', () => {
   afterEach(() => {
@@ -25,7 +26,7 @@ describe('ThemeSelector', () => {
       dispatchEvent: vi.fn()
     })))
 
-    const wrapper = mount(ThemeSelector, { attachTo: document.body })
+    const wrapper = mount(ThemeSelector, { attachTo: document.body, global: { components: { UiIcon } } })
     await nextTick()
     const labels = wrapper.get('[aria-label="颜色主题"]').findAll('button').map(button => button.text())
 

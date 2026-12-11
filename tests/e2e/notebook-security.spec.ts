@@ -1,12 +1,7 @@
-import { expect, test, type Page } from '@playwright/test'
-async function login(page: Page) {
-  await page.goto('/admin/login')
-  await expect(page.locator('html')).toHaveAttribute('data-app-ready', 'true')
-  await page.getByLabel('用户名', { exact: true }).fill('local-e2e-owner')
-  await page.getByLabel('密码', { exact: true }).fill('Only-for-isolated-tests-2026!')
-  await page.getByRole('button', { name: /创建账号并进入|^登录$/ }).click()
-  await expect(page.getByRole('heading', { name: '照片管理' })).toBeVisible()
-}
+import { expect, test } from '@playwright/test'
+import { createWorkspaceLogin } from './helpers/workspace-login'
+
+const login = createWorkspaceLogin()
 test('does not overwrite stored copy after loading fails and allows a safe retry', async ({ page }) => {
   await login(page)
   const original = await (await page.request.get('/api/admin/site-content')).json()

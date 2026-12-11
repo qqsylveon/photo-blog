@@ -1,17 +1,17 @@
 <script setup lang="ts">
-import { PHOTO_ACCEPT, PHOTO_FORMATS } from '#shared/media'
 import type { AdminCategory, AdminPhoto } from '../../../shared/types/admin'
 import { useAdminPhotoPublication } from '~/composables/useAdminPhotoPublication'
 import { adminPhotoLibraryKey, useAdminPhotoUploads } from '~/composables/useAdminPhotoUploads'
-import { categoryPresentation } from '~/utils/category-presentation'
+import PhotoDropzone from '~/components/admin/PhotoDropzone.vue'
 
-definePageMeta({ layout: 'admin', middleware: 'admin' })
+defineOptions({ name: 'AdminPhotoLibrary' })
+definePageMeta({ layout: 'admin', middleware: 'admin', keepalive: true, scrollToTop: false })
 const { data: photos, pending: loadPending, error: loadError, refresh } = await useFetch<AdminPhoto[]>('/api/admin/photos', { key: adminPhotoLibraryKey, lazy: true })
-const { data: categories } = await useFetch<AdminCategory[]>('/api/admin/categories', { lazy: true })
+const { data: categories } = await useFetch<AdminCategory[]>('/api/admin/categories', { key: 'photo-category-options', lazy: true })
 const { uploads, uploading, completedIds, run } = useAdminPhotoUploads()
 const { publication, publish } = useAdminPhotoPublication()
 const selected = ref<string[]>([]), busy = ref(false), error = ref(''), message = ref(''), bulkCategory = ref('')
-const fileInput = ref<HTMLInputElement | null>(null)
+const dropzone = ref<InstanceType<typeof PhotoDropzone> | null>(null)
 const library = ref<HTMLFieldSetElement | null>(null)
 const dragId = ref<string | null>(null)
 const statusFilters = [
@@ -40,7 +40,10 @@ const visibleSelection = computed(() => selected.value.filter(id => selectable.v
 const allSelected = computed(() => selectable.value.length > 0 && selectable.value.length === visibleSelection.value.length)
 const restricted = computed(() => busy.value || uploading.value || loadPending.value || Boolean(loadError.value))
 
-onMounted(() => { if (!loadPending.value) void refresh() })
+onBeforeRouteLeave(to => {
+  // A single-photo edit ends the previous batch, including auto-selected uploads.
+  if (to.path.startsWith('/admin/photos/')) selected.value = []
+})
 
 function setFilter(value: StatusFilter) {
   if (filter.value === value) return
@@ -69,8 +72,10 @@ function uploadFiles(files: File[]) {
   error.value = ''
   message.value = ''
   selected.value = []
-  if (fileInput.value) fileInput.value.value = ''
   void run(files)
+}
+function photoOrientation({ width, height }: NonNullable<AdminPhoto['image']>) {
+  return width > height ? '横拍' : width < height ? '竖拍' : '方形'
 }
 async function apply(changes: Record<string, unknown>, ids = visibleSelection.value) {
   if (restricted.value || !ids.length) return
@@ -80,7 +85,7 @@ async function apply(changes: Record<string, unknown>, ids = visibleSelection.va
     await $fetch('/api/admin/photos/bulk', { method: 'POST', body: { ids, changes } })
     message.value = '已更新 ' + ids.length + ' 张照片'
     if (changes.status === 'deleted') selected.value = selected.value.filter(id => !ids.includes(id))
-    await refresh()
+    await Promise.all([refresh(), refreshNuxtData('admin-settings')])
     selected.value = visibleSelection.value
   } catch (cause: any) { error.value = cause.data?.statusMessage || '操作失败，请刷新后重试' }
   finally { busy.value = false }
@@ -99,7 +104,7 @@ async function publishSelected() {
       const published = `已发布 ${items.length - skipped} 张照片`
       message.value = skipped ? `${published}，已跳过 ${skipped} 张已发布照片。` : published
     }
-    await refresh()
+    await Promise.all([refresh(), refreshNuxtData('admin-settings')])
     selected.value = visibleSelection.value
   } finally { busy.value = false }
 }
@@ -156,10 +161,7 @@ useAdminFeedback(message,error)
         {{ stat.label }}
       </span>
     </div>
-    <label class="admin-dropzone" for="batch-photos" @dragover.prevent @drop.prevent="uploadFiles(Array.from($event.dataTransfer?.files || []))">
-      <span>{{ uploading ? '正在逐张上传和处理…' : '拖入照片，或点击批量选择' }}</span><small>{{ PHOTO_FORMATS }} · 单张最大40MB · 每次最多选择100张</small>
-      <input id="batch-photos" ref="fileInput" type="file" :accept="PHOTO_ACCEPT" multiple :disabled="uploading || busy" @change="uploadFiles(Array.from(($event.target as HTMLInputElement).files || []))">
-    </label>
+    <PhotoDropzone ref="dropzone" :uploading="uploading" :busy="busy" @files="uploadFiles" />
     <ul v-if="uploads.length" class="admin-upload-list" aria-label="照片上传队列"><li v-for="(item,index) in uploads" :key="index"><span>{{ item.file.name }}</span><span>{{ item.state }} {{ item.progress ? item.progress + '%' : '' }}</span><small v-if="item.error">{{ item.error }}</small><NuxtLink v-if="item.existingPhoto" :to="'/admin/photos/' + item.existingPhoto.id">查看已有照片：{{ item.existingPhoto.title }}（{{ item.existingPhoto.status === 'published' ? '已发布' : '草稿' }}）</NuxtLink><button v-if="item.state === '失败' && !uploading" class="admin-quiet" :disabled="busy" @click="uploadFiles([item.file])">重新上传</button></li></ul>
     <div class="admin-status-filter" role="group" aria-label="按发布状态筛选">
       <button v-for="option in statusFilters" :key="option.value" type="button" :disabled="busy" :aria-pressed="filter === option.value" @click="setFilter(option.value)">
@@ -169,7 +171,7 @@ useAdminFeedback(message,error)
     <fieldset class="admin-library-controls" :disabled="restricted">
       <label class="admin-check"><input type="checkbox" :checked="allSelected" :disabled="!selectable.length" @change="selectAll">全选可用照片</label><span class="admin-meta">已选 {{ visibleSelection.length }} 张</span>
       <button class="admin-primary" :disabled="!visibleSelection.length" @click="publishSelected">发布所选</button><button class="admin-secondary" :disabled="!visibleSelection.length" @click="apply({ status: 'draft' })">撤回所选</button>
-      <label class="admin-bulk-category">统一分类<select v-model="bulkCategory"><option value="">选择分类</option><option v-for="category in categories?.filter(item => item.active)" :key="category.slug" :value="category.slug">{{ categoryPresentation(category.name).text }}</option></select></label>
+      <label class="admin-bulk-category">统一分类<select v-model="bulkCategory"><option value="">选择分类</option><option v-for="category in categories?.filter(item => item.active)" :key="category.slug" :value="category.slug">{{ category.name }}</option></select></label>
       <button class="admin-secondary" :disabled="!visibleSelection.length || !bulkCategory" @click="apply({ categorySlugs: [bulkCategory] })">应用所选分类</button><button class="admin-quiet" :disabled="!visibleSelection.length" @click="apply({ status: 'deleted' })">移除所选</button>
     </fieldset>
     <AdminPhotoPublicationProgress v-if="publication" :batch="publication" @dismiss="publication = null" />
@@ -201,6 +203,11 @@ useAdminFeedback(message,error)
         <div class="admin-photo-fields">
           <label class="admin-check"><input v-model="selected" type="checkbox" :value="photo.id" :disabled="photo.processingStatus !== 'ready'" :aria-label="'选择照片：' + (photo.title || photo.id)"><span class="admin-selection-label">{{ selected.includes(photo.id) ? '已选择' : '选择' }}</span><span class="admin-photo-status" :data-status="photo.status">{{ photo.status === 'published' ? '已发布' : '草稿' }}</span></label>
           <h2 :id="'admin-photo-title-' + photo.id">{{ photo.title || '未命名照片' }}</h2><p class="admin-meta">{{ photo.capturedOn }}<span v-if="photo.location"> · {{ photo.location }}</span></p>
+          <div v-if="photo.image && photo.image.width > 0 && photo.image.height > 0" class="admin-photo-dimensions">
+            <span class="admin-photo-dimensions__frame" aria-hidden="true" :data-orientation="photoOrientation(photo.image)" />
+            <span>{{ photo.image.width }} × {{ photo.image.height }} px</span>
+            <span class="admin-photo-dimensions__orientation">{{ photoOrientation(photo.image) }}</span>
+          </div>
           <div class="admin-row-actions"><button class="admin-secondary" @click="navigateTo('/admin/photos/' + photo.id)"><UiIcon name="edit"/>编辑</button><a v-if="photo.status === 'published'" :href="'/gallery?photo=' + photo.id" target="_blank" rel="noopener" class="admin-action-link"><UiIcon name="eye"/>查看</a><button class="admin-quiet" @click="apply({status:'deleted'},[photo.id])"><UiIcon name="trash"/>移除</button></div>
         </div>
       </article>
@@ -210,7 +217,7 @@ useAdminFeedback(message,error)
       :description="filter === 'draft' ? '新上传的照片会先保存在草稿。' : '可以在草稿中选择照片发布。'">
       <button type="button" class="admin-secondary" @click="setFilter('all')">查看全部照片</button>
     </UiEmptyState>
-    <UiEmptyState v-else class="admin-empty" art="photos" title="从第一张照片开始。" description="一次选择多张照片，上传后就能慢慢整理。"><button type="button" class="admin-primary" @click="fileInput?.click()"><UiIcon name="upload"/>选择照片</button></UiEmptyState>
+    <UiEmptyState v-else class="admin-empty" art="photos" title="从第一张照片开始。" description="一次选择多张照片，上传后就能慢慢整理。"><button type="button" class="admin-primary" :disabled="uploading || busy" @click="dropzone?.open()"><UiIcon name="upload"/>选择照片</button></UiEmptyState>
   </section>
 </template>
 
@@ -262,6 +269,25 @@ useAdminFeedback(message,error)
 }
 .admin-library-controls { margin-top: .8rem; }
 .admin-photo-card[data-selectable='true'] { cursor: pointer; }
+.admin-photo-dimensions {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  flex-wrap: wrap;
+  gap: .22rem .5rem;
+  border: 1px solid var(--color-line);
+  border-radius: 9px;
+  padding: .26rem .5rem;
+  color: var(--color-muted);
+  background: color-mix(in srgb, var(--color-elevated) 55%, transparent);
+  font-size: .78rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+}
+.admin-photo-dimensions__frame { width: 1em; height: .71em; border: 1px solid currentColor; border-radius: 2px; }
+.admin-photo-dimensions__frame[data-orientation='竖拍'] { width: .71em; height: 1em; }
+.admin-photo-dimensions__frame[data-orientation='方形'] { width: .83em; height: .83em; }
+.admin-photo-dimensions__orientation { border-inline-start: 1px solid var(--color-line); padding-inline-start: .5rem; }
 @media (max-width: 600px) {
   .admin-stats {
     gap: .65rem 1rem;

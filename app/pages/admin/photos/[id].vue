@@ -3,6 +3,7 @@ import { useTemplateRef } from 'vue'
 import { MAX_PHOTO_BYTES, PHOTO_ACCEPT } from '#shared/media'
 import type { PublicExif } from '~/types/content'
 import PhotoLocationPicker from '../../../components/admin/PhotoLocationPicker.vue'
+import { adminPhotoLibraryKey } from '~/composables/useAdminPhotoUploads'
 import type { AdminCategory, AdminPhoto } from '../../../../shared/types/admin'
 definePageMeta({ layout: 'admin', middleware: 'admin' })
 const id = String(useRoute().params.id), request = useRequestFetch()
@@ -39,6 +40,7 @@ async function importExif(event: Event) {
       body: file,
     })
     photo.value.exif = result.exif
+    await refreshNuxtData(adminPhotoLibraryKey)
     message.value = '拍摄信息已更新'
   } catch (cause) {
     error.value = (cause as { data?: { statusMessage?: string } }).data?.statusMessage || '导入拍摄信息失败，请重试'
@@ -62,6 +64,7 @@ async function save(status?: 'published' | 'draft') {
     } })
     savedLocation = photo.value.location
     savedCapturedOn = photo.value.capturedOn
+    await refreshNuxtData([adminPhotoLibraryKey, 'admin-settings'])
     message.value = status === 'published' ? '这张照片已发布' : status === 'draft' ? '这张照片已撤回' : '照片已保存'
   } catch (cause: any) { error.value = cause.data?.statusMessage || '保存失败，请重试' }
   finally { busy.value = false }

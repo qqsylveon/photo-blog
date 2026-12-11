@@ -13,6 +13,17 @@ const store = () => { const db = new JournalStore(':memory:', false); stores.pus
 const asset = (id: string) => ({ id, processingStatus: 'ready' as const, originalKey: `${id}.original`, image: { src: `/media/${id}/1280.webp`, srcset: '', width: 800, height: 1200, alt: id }, exif: { camera: 'SONY', capturedAt: '2026-08-19T12:37:12+08:00' } })
 
 describe('independent photos', () => {
+  it('keeps the category name verbatim when saving and publishing a photo with emoji', async () => {
+    const db = store()
+    const category = { slug: 'portraits', name: '酷酷的 🚴🏻‍♂️ 🚲 📷 🌸' }
+    db.saveCategory({ ...category, active: true, position: 1 })
+    db.createPhoto(asset('a'))
+    db.updatePhoto('a', { categorySlugs: [category.slug], status: 'published' })
+
+    const gallery = await createSqliteContentRepository(db).listGallery({ category: category.slug, limit: 10 })
+    expect(gallery.categories).toContainEqual(category)
+    expect(gallery.items[0]?.categories).toEqual([category])
+  })
   it('retains individual metadata and alt text when regenerating a photo asset', () => {
     const db = store(); db.createPhoto(asset('a'))
     db.updatePhoto('a', { title: '原有标题', caption: '原有说明', alt: '手动填写的替代文本', categorySlugs: ['nature'] })

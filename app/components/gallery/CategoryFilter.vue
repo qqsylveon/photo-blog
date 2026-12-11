@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { ref, watch } from 'vue'
+import { onPageActive } from '../../utils/active-page'
 import type { Category } from '~/types/content'
 import CategoryLabel from '../ui/CategoryLabel.vue'
 
@@ -12,21 +13,21 @@ const origin = ref<HTMLElement | null>(null)
 const dock = ref<HTMLElement | null>(null)
 const docked = ref(false)
 let stickyTop = 0
-let positionObserver: IntersectionObserver | undefined
-let headerObserver: ResizeObserver | undefined
 
-onMounted(() => {
+onPageActive(() => {
   const marker = origin.value
   const bar = dock.value
   const header = bar?.closest('.site-shell')?.querySelector(':scope > .site-header')
-  if (!marker || !bar || !header) return
+  if (!marker || !bar || !header) return () => {}
 
+  let positionObserver: IntersectionObserver | undefined
   const measure = () => {
     bar.style.setProperty('--gallery-header-height', `${header.getBoundingClientRect().height}px`)
     const top = Number.parseFloat(getComputedStyle(bar).top)
     if (positionObserver && top === stickyTop) return
+    // Keep the last state on re-entry until scroll restoration is complete.
+    if (positionObserver || !stickyTop) docked.value = marker.getBoundingClientRect().bottom < top
     stickyTop = top
-    docked.value = marker.getBoundingClientRect().bottom < top
     positionObserver?.disconnect()
     positionObserver = new IntersectionObserver(([entry]) => {
       if (entry) docked.value = !entry.isIntersecting && entry.boundingClientRect.bottom <= top
@@ -34,9 +35,13 @@ onMounted(() => {
     positionObserver.observe(marker)
   }
 
-  headerObserver = new ResizeObserver(measure)
+  const headerObserver = new ResizeObserver(measure)
   headerObserver.observe(header)
   measure()
+  return () => {
+    headerObserver.disconnect()
+    positionObserver?.disconnect()
+  }
 })
 
 watch(() => props.activeCategory, () => {
@@ -44,11 +49,6 @@ watch(() => props.activeCategory, () => {
   // Return to the first matching photo while keeping the category controls in reach.
   const top = window.scrollY + origin.value.getBoundingClientRect().bottom - stickyTop
   window.scrollTo({ top, behavior: 'instant' })
-})
-
-onBeforeUnmount(() => {
-  headerObserver?.disconnect()
-  positionObserver?.disconnect()
 })
 </script>
 

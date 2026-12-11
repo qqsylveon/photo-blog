@@ -1,15 +1,57 @@
 import { expect, test } from '@playwright/test'
 import sharp from 'sharp'
+import { createWorkspaceLogin } from './helpers/workspace-login'
+
+const login = createWorkspaceLogin()
 test.use({actionTimeout:15000})
+
+test('keeps emoji and formatting in preview, a reopened draft and the public feed', async ({ page }) => {
+  await login(page)
+  await page.goto('/admin/posts/new')
+  const field = page.getByRole('textbox', { name: '正文', exact: true })
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await field.fill('花开了')
+  await field.press('Control+a')
+  await button('加粗').click()
+  await expect(field.locator('strong')).toHaveText('花开了')
+  await field.press('End')
+  await field.press('Enter')
+  await button('表情').click()
+  await button('插入骑行').click()
+  await page.keyboard.insertText(' 🌸 🚲 📷')
+  await button('引用').click()
+  const emoji = '🚴🏻‍♂️ 🌸 🚲 📷'
+  await expect(field.locator('blockquote')).toContainText(emoji)
+  await button('预览').click()
+  const preview = page.locator('.rich-editor__preview')
+  await expect(preview.locator('strong').first()).toHaveText('花开了')
+  await expect(preview.locator('blockquote')).toContainText(emoji)
+  await button('保存草稿').click()
+  await expect(page).toHaveURL(/\/admin\/posts\/[0-9a-f-]+$/)
+  const id = new URL(page.url()).pathname.split('/').at(-1)!
+  try {
+    await page.reload()
+    await expect(field.locator('blockquote')).toContainText(emoji)
+    await expect(field.locator('strong').first()).toHaveText('花开了')
+    await page.setViewportSize({ width: 375, height: 812 })
+    await button('表情').click()
+    await expect(button('插入相机')).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await button('表情').click()
+    await button('发布动态').click()
+    await expect(page).toHaveURL(/\/admin\/posts$/)
+    await page.goto('/about')
+    const body = page.locator(`[data-post-id="${id}"] .moment-body`)
+    await expect(body.locator('strong').first()).toHaveText('花开了')
+    await expect(body.locator('blockquote')).toContainText(emoji)
+  } finally {
+    await page.request.delete('/api/admin/posts/' + id)
+  }
+})
 
 test('edits public copy and publishes independent moments with revocable private images', async ({ page, browser }) => {
   test.setTimeout(180000)
-  await page.goto('/admin/login')
-  await expect(page.locator('html')).toHaveAttribute('data-app-ready', 'true')
-  await page.getByLabel('用户名', { exact: true }).fill('local-e2e-owner')
-  await page.getByLabel('密码', { exact: true }).fill('Only-for-isolated-tests-2026!')
-  await page.getByRole('button', { name: /创建账号并进入|^登录$/ }).click()
-  await expect(page.getByRole('heading', { name: '照片管理' })).toBeVisible()
+  await login(page)
   const api = page.request
   const initialGallery = await (await api.get('/api/public/gallery')).json()
   const originalCopy = await (await api.get('/api/admin/site-content')).json()

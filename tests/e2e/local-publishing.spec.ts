@@ -2,14 +2,12 @@ import { expect, test } from '@playwright/test'
 import { randomBytes } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import sharp from 'sharp'
+import { createWorkspaceLogin } from './helpers/workspace-login'
+
+const login = createWorkspaceLogin()
 
 test('imports phone EXIF into a published photo without replacing its image or edited fields', async ({ page, request }) => {
-  await page.goto('/admin/login')
-  await expect(page.locator('html')).toHaveAttribute('data-app-ready', 'true')
-  await page.getByLabel('用户名', { exact: true }).fill('local-e2e-owner')
-  await page.getByLabel('密码', { exact: true }).fill('Only-for-isolated-tests-2026!')
-  await page.getByRole('button', { name: /创建账号并进入|^登录$/ }).click()
-  await expect(page.getByRole('heading', { name: '照片管理' })).toBeVisible()
+  await login(page)
   const api = page.request
   const background = '#' + randomBytes(3).toString('hex')
   const original = await sharp({ create: { width: 73, height: 51, channels: 3, background } }).jpeg().toBuffer()
@@ -51,12 +49,7 @@ test('imports phone EXIF into a published photo without replacing its image or e
 test('uploads independent photos, edits and publishes them separately, and preserves privacy', async ({ page, request, browser }) => {
   test.setTimeout(120_000)
   expect((await request.get('/api/admin/photos')).status()).toBe(401)
-  await page.goto('/admin/login')
-  await expect(page.locator('html')).toHaveAttribute('data-app-ready', 'true')
-  await page.getByLabel('用户名', { exact: true }).fill('local-e2e-owner')
-  await page.getByLabel('密码', { exact: true }).fill('Only-for-isolated-tests-2026!')
-  await page.getByRole('button', { name: /创建账号并进入|^登录$/ }).click()
-  await expect(page.getByRole('heading', { name: '照片管理' })).toBeVisible()
+  await login(page)
   const api = page.context().request
   for (const photo of await (await api.get('/api/admin/photos')).json()) await api.delete('/api/admin/photos/' + photo.id)
   await page.reload()
@@ -205,12 +198,7 @@ test('uploads independent photos, edits and publishes them separately, and prese
 })
 
 test('shows batch publication progress through completion with an already published photo', async ({ page }) => {
-  await page.goto('/admin/login')
-  await expect(page.locator('html')).toHaveAttribute('data-app-ready', 'true')
-  await page.getByLabel('用户名', { exact: true }).fill('local-e2e-owner')
-  await page.getByLabel('密码', { exact: true }).fill('Only-for-isolated-tests-2026!')
-  await page.getByRole('button', { name: /创建账号并进入|^登录$/ }).click()
-  await expect(page.getByRole('heading', { name: '照片管理' })).toBeVisible()
+  await login(page)
   const ids: string[] = []
   try {
     for (const [index, background] of ['#779a85', '#aa9879'].entries()) {

@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import { createHash, randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { defaultSiteCopy, homeQuoteSizes, postTopics } from '../../shared/notebook'
+import { MAX_POST_BODY, postDocumentSchema, postDocumentText } from '../../shared/post-document'
 import type { AdminPost, PostPage, PublicPost, SiteCopy } from '../../shared/types/notebook'
 import type { PhotoAsset } from '../../shared/types/admin'
 
@@ -18,7 +19,15 @@ const copySchema = z.object({
   authorTagline: text(160),
   authorAvatar: z.string().max(65536).regex(/^(?:|data:image\/webp;base64,[A-Za-z0-9+/]+={0,2})$/),
 }).partial().strict()
-const postSchema = z.object({ title: text(120), body: text(10000), topic: text(80).min(1), imageIds: z.array(z.string().uuid()).max(9).refine(ids => new Set(ids).size === ids.length), status: z.enum(['draft', 'published']), visibility: z.enum(['public', 'private']) }).strict().refine(post => Boolean(post.body || post.imageIds.length), { message: '请填写正文或添加图片' })
+const postSchema = z.strictObject({
+  title: text(120), body: text(MAX_POST_BODY), bodyDoc: postDocumentSchema.optional(), topic: text(80).min(1),
+  imageIds: z.array(z.string().uuid()).max(9).refine(ids => new Set(ids).size === ids.length),
+  status: z.enum(['draft', 'published']), visibility: z.enum(['public', 'private'])
+}).transform(post => {
+  const body = post.bodyDoc ? postDocumentText(post.bodyDoc) : post.body
+  return { ...post, body, bodyDoc: body ? post.bodyDoc : undefined }
+}).refine(post => post.body.length <= MAX_POST_BODY, { message: '正文最多 10000 字' })
+  .refine(post => Boolean(post.body || post.imageIds.length), { message: '请填写正文或添加图片' })
 type PostRow = { payload: string; total?: number }
 
 export class NotebookStore {
@@ -118,8 +127,8 @@ export class NotebookStore {
     return { ok: true }
   }
   private project(post: AdminPost): PublicPost {
-    const { id, title, body, topic, topicLabel, images, publishedAt, updatedAt, viewCount } = post
-    return { id, title, body, topic, topicLabel, images, publishedAt, updatedAt, viewCount }
+    const { id, title, body, bodyDoc, topic, topicLabel, images, publishedAt, updatedAt, viewCount } = post
+    return { id, title, body, ...(bodyDoc ? { bodyDoc } : {}), topic, topicLabel, images, publishedAt, updatedAt, viewCount }
   }
   publicPost(id: string): PublicPost | null {
     const post = this.getPost(id)

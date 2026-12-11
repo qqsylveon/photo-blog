@@ -1,4 +1,5 @@
-import { computed, onBeforeUnmount, onMounted, shallowRef } from 'vue'
+import { computed, shallowRef } from 'vue'
+import { onPageActive } from '../utils/active-page'
 
 import type { PhotoContext } from '~/types/content'
 
@@ -11,20 +12,18 @@ const photoUrl = (photoId?: string) => {
   return `${url.pathname}${url.search}${url.hash}`
 }
 
-export const usePhotoLightbox = (fetchContext?: FetchPhotoContext) => {
+export const usePhotoLightbox = (fetchContext: FetchPhotoContext) => {
   const context = shallowRef<PhotoContext | null>(null)
   const loading = shallowRef(false)
   const originScrollY = shallowRef<number | null>(null)
   let generation = 0
-  let disposed = false
-  const fetchPhoto = fetchContext ?? ((photoId: string) => $fetch<PhotoContext>(`/api/public/photos/${photoId}`))
 
   const load = async (photoId: string) => {
     const requestGeneration = ++generation
     loading.value = true
     try {
-      const loaded = await fetchPhoto(photoId)
-      if (disposed || requestGeneration !== generation) return false
+      const loaded = await fetchContext(photoId)
+      if (requestGeneration !== generation) return false
       context.value = loaded
       return true
     } catch {
@@ -36,11 +35,27 @@ export const usePhotoLightbox = (fetchContext?: FetchPhotoContext) => {
 
   const openPhoto = async (photoId: string) => {
     if (import.meta.client) originScrollY.value = window.scrollY
-    if (await load(photoId) && import.meta.client) history.pushState({ photoId }, '', photoUrl(photoId))
+    if (await load(photoId) && import.meta.client) {
+      // Without a prior router navigation the browser can save the fixed body's
+      // zero offset and override the lightbox's own instant restoration on Back.
+      history.scrollRestoration = 'manual'
+      history.pushState({ photoId }, '', photoUrl(photoId))
+    }
   }
 
-  const navigatePhoto = async (photoId: string) => {
-    if (await load(photoId) && import.meta.client) history.replaceState({ photoId }, '', photoUrl(photoId))
+  const navigatePhoto = (photoId: string) => {
+    const current = context.value
+    if (!current || current.photo.id === photoId) return
+    const index = current.siblings.findIndex(photo => photo.id === photoId)
+    const photo = current.siblings[index]
+    if (!photo) return
+    context.value = { photo, index, siblings: current.siblings }
+    // Only opening from the grid owns a history entry. A shared URL can also
+    // switch photos, but Close must keep the visitor on the gallery page.
+    if (import.meta.client) {
+      const state = history.state?.photoId ? { photoId } : history.state
+      history.replaceState(state, '', photoUrl(photoId))
+    }
   }
 
   const closePhoto = () => {
@@ -50,7 +65,7 @@ export const usePhotoLightbox = (fetchContext?: FetchPhotoContext) => {
     originScrollY.value = null
     if (!import.meta.client) return
     if (history.state?.photoId) history.back()
-    else history.replaceState({}, '', photoUrl())
+    else history.replaceState(history.state, '', photoUrl())
   }
 
   const nextPhoto = () => {
@@ -76,13 +91,18 @@ export const usePhotoLightbox = (fetchContext?: FetchPhotoContext) => {
     }
   }
 
-  onMounted(() => {
+  onPageActive(() => {
     window.addEventListener('popstate', onPopState)
     const photoId = new URL(window.location.href).searchParams.get('photo')
     if (photoId) void load(photoId)
+    return () => {
+      window.removeEventListener('popstate', onPopState)
+      generation++
+      loading.value = false
+      context.value = null
+      originScrollY.value = null
+    }
   })
-
-  onBeforeUnmount(() => { disposed = true; generation++; window.removeEventListener('popstate', onPopState) })
 
   return {
     context,

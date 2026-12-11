@@ -1,19 +1,17 @@
 import {expect,test} from '@playwright/test'
+import { createWorkspaceLogin } from './helpers/workspace-login'
+
+const login = createWorkspaceLogin()
 test.use({actionTimeout:15000})
 
 test('loads photo counts before showing numbers and selects cards only in the current filter', async ({ page }) => {
-  await page.goto('/admin/login')
-  await expect(page.locator('html')).toHaveAttribute('data-app-ready', 'true')
-  await page.getByLabel('用户名', { exact: true }).fill('local-e2e-owner')
-  await page.getByLabel('密码', { exact: true }).fill('Only-for-isolated-tests-2026!')
-  await page.getByRole('button', { name: /创建账号并进入|^登录$/ }).click()
-  await expect(page.getByRole('heading', { name: '照片管理' })).toBeVisible()
+  await login(page)
   await page.getByRole('link', { name: '动态', exact: true }).click()
   await expect(page.getByRole('heading', { name: '动态', exact: true })).toBeVisible()
   const image = { src: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"/>', width: 600, height: 900, alt: '测试照片' }
   const photos = [
     { id: 'draft-photo', title: '待发布照片', status: 'draft', processingStatus: 'ready', image },
-    { id: 'published-photo', title: '公开照片', status: 'published', processingStatus: 'ready', image },
+    { id: 'published-photo', title: '公开照片', status: 'published', processingStatus: 'ready', image: { ...image, width: 1200, height: 800 } },
   ]
   let release!: () => void
   const gate = new Promise<void>(resolve => { release = resolve })
@@ -21,6 +19,8 @@ test('loads photo counts before showing numbers and selects cards only in the cu
     await gate
     await route.fulfill({ json: photos })
   })
+  await page.reload()
+  await expect(page.locator('html')).toHaveAttribute('data-app-ready', 'true')
   await page.getByRole('link', { name: '照片', exact: true }).click()
   try {
     await expect(page.getByRole('heading', { name: '照片管理' })).toBeVisible()
@@ -30,6 +30,21 @@ test('loads photo counts before showing numbers and selects cards only in the cu
     release()
   }
   await expect(page.locator('.admin-stats strong')).toHaveText(['2', '1', '1'])
+  await expect(page.locator('[data-admin-photo-id=draft-photo]')).toContainText('600 × 900 px')
+  await expect(page.locator('[data-admin-photo-id=draft-photo]')).toContainText('竖拍')
+  await expect(page.locator('[data-admin-photo-id=published-photo]')).toContainText('1200 × 800 px')
+  await expect(page.locator('[data-admin-photo-id=published-photo]')).toContainText('横拍')
+  const dropzone = page.locator('.admin-dropzone')
+  const dataTransfer = await page.evaluateHandle(() => {
+    const data = new DataTransfer()
+    data.items.add(new File(['photo'], 'test.jpg', { type: 'image/jpeg' }))
+    return data
+  })
+  await dropzone.dispatchEvent('dragenter', { dataTransfer })
+  await expect(dropzone.getByText('松手上传照片')).toBeVisible()
+  await dropzone.dispatchEvent('dragleave', { dataTransfer })
+  await expect(dropzone.getByText('松手上传照片')).toHaveCount(0)
+  await dataTransfer.dispose()
   const filters = page.getByRole('group', { name: '按发布状态筛选' })
   await filters.getByRole('button', { name: '草稿', exact: true }).click()
   await expect(filters.getByRole('button', { name: '草稿', exact: true })).toHaveAttribute('aria-pressed', 'true')
@@ -49,12 +64,7 @@ test('loads photo counts before showing numbers and selects cards only in the cu
 
 test('shows pending admin lists and restores saved editor copy after a delayed fetch',async({page})=>{
   test.setTimeout(90000)
-  await page.goto('/admin/login')
-  await expect(page.locator('html')).toHaveAttribute('data-app-ready','true')
-  await page.getByLabel('用户名',{exact:true}).fill('local-e2e-owner')
-  await page.getByLabel('密码',{exact:true}).fill('Only-for-isolated-tests-2026!')
-  await page.getByRole('button',{name:/创建账号并进入|^登录$/}).click()
-  await expect(page.getByRole('heading',{name:'照片管理',exact:true})).toBeVisible()
+  await login(page)
   const saved=await(await page.request.get('/api/admin/site-content')).json()
   let release!:()=>void
   const gate=new Promise<void>(resolve=>{release=resolve})
@@ -77,6 +87,8 @@ test('shows pending admin lists and restores saved editor copy after a delayed f
   await expect(page.getByRole('button',{name:'保存网站文案',exact:true})).toBeEnabled()
   await page.unroute('**/api/admin/site-content')
   await page.route('**/api/admin/photos',route=>route.fulfill({status:503,json:{statusMessage:'temporary failure'}}))
+  await page.reload()
+  await expect(page.locator('html')).toHaveAttribute('data-app-ready','true')
   await page.getByRole('link',{name:'照片',exact:true}).click()
   await expect(page.getByRole('button',{name:'重新加载照片档案'})).toBeVisible()
   await expect(page.locator('.admin-empty')).toHaveCount(0)
@@ -87,12 +99,7 @@ test('shows pending admin lists and restores saved editor copy after a delayed f
 
 test('protects stored featured selections while settings are pending or failed',async({page})=>{
   test.setTimeout(90000)
-  await page.goto('/admin/login')
-  await expect(page.locator('html')).toHaveAttribute('data-app-ready','true')
-  await page.getByLabel('用户名',{exact:true}).fill('local-e2e-owner')
-  await page.getByLabel('密码',{exact:true}).fill('Only-for-isolated-tests-2026!')
-  await page.getByRole('button',{name:/创建账号并进入|^登录$/}).click()
-  await expect(page.getByRole('heading',{name:'照片管理',exact:true})).toBeVisible()
+  await login(page)
   let release!:()=>void,fail=true
   const gate=new Promise<void>(resolve=>{release=resolve}),writes:unknown[]=[]
   const saved={featuredPhotoIds:['remembered-photo'],photos:[{id:'remembered-photo',title:'已保存的照片',image:{src:'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"/>',width:600,height:900,alt:''}}]}

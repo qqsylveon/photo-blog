@@ -5,7 +5,7 @@ const publishedPhotos = () => fixturePhotos.filter(photo => photo.status === 'pu
 export const createFixtureContentRepository = (): ContentRepository => ({
   async listHomePhotos(limit) { return publishedPhotos().slice(0, Math.max(0, Math.min(4, limit))) },
   async listGallery(input) { return paginatePhotos(publishedPhotos(), structuredClone(fixtureCategories), input) },
-  async getPhotoContext(id) { return findPhotoContext(publishedPhotos(), id) },
+  async getPhotoContext(id, category) { return findPhotoContext(publishedPhotos(), id, category) },
   async getPublicSettings() {
     const heroPhoto = publishedPhotos().find(photo => photo.id === fixtureHeroPhotoId) ?? null
     return { heroMode: 'manual', heroPhoto, lastValidHeroPhoto: heroPhoto }

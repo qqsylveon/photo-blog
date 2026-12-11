@@ -3,7 +3,8 @@ import { delimiter, dirname, resolve } from 'node:path'
 
 export default defineConfig({
   testDir: './tests/e2e',
-  testIgnore: ['local-publishing.spec.ts', 'notebook-publishing.spec.ts', 'notebook-security.spec.ts', 'workspace-ui.spec.ts','workspace-states.spec.ts'],
+  // Uploads require the writable, isolated workspace in playwright.local.config.ts.
+  testIgnore: ['local-publishing.spec.ts', 'notebook-publishing.spec.ts', 'notebook-security.spec.ts', 'workspace-ui.spec.ts', 'workspace-states.spec.ts', 'oss-upload-limits.spec.ts'],
   workers: 2,
   expect: { timeout: 15000 },
   use: {

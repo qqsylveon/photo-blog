@@ -1,20 +1,24 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+import { galleryPositions } from '~/utils/gallery'
 import GalleryCard from './GalleryCard.vue'
 import EmptyState from '../ui/EmptyState.vue'
 
 import type { GalleryPhoto } from '~/types/content'
 
-withDefaults(defineProps<{ items: GalleryPhoto[]; interactive?: boolean;filtered?:boolean }>(), {
+const props = withDefaults(defineProps<{ items: GalleryPhoto[]; interactive?: boolean;filtered?:boolean }>(), {
   interactive: true,filtered:false
 })
 const emit = defineEmits<{ select: [photoId: string] }>()
+const positions = computed(() => galleryPositions(props.items))
 </script>
 
 <template>
   <div v-if="items.length" class="gallery-grid">
     <GalleryCard
-      v-for="photo in items"
+      v-for="(photo, index) in items"
       :key="photo.id"
+      :style="positions[index]"
       :photo="photo"
       :interactive="interactive"
       @select="emit('select', $event)"
