@@ -88,6 +88,40 @@ test('keeps the painted background visible during a resize before the next anima
   expect(result).toEqual({before:true,after:true})
 })
 
+test('brings both finder corners in gradually after the first letters appear', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  // A cold Vite compile can deliberately trigger the four-second static fallback.
+  // Warm the modules before measuring the animated path on a fresh document.
+  await page.goto('/')
+  await expect(page.locator('html')).toHaveAttribute('data-app-ready', 'true')
+  await page.addInitScript(() => {
+    const samples: number[][] = []
+    ;(window as any).__finderSamples = samples
+    function sample() {
+      const glyph = document.querySelector('.home-glyph')
+      const corners = document.querySelectorAll('.home-finder')
+      if (glyph && corners.length === 2) {
+        const values = [glyph, ...corners].map(el => {
+          const style = getComputedStyle(el)
+          return style.visibility === 'hidden' ? 0 : Number(style.opacity)
+        })
+        samples.push(values)
+        if (values.every(value => value === 1)) return
+      }
+      requestAnimationFrame(sample)
+    }
+    requestAnimationFrame(sample)
+  })
+  await page.reload()
+  await expect(page.locator('[data-home-motion-root]')).toHaveAttribute('data-motion-mode', 'animated')
+  await page.waitForFunction(() => (window as any).__finderSamples.at(-1)?.[2] === 1)
+  const frames: number[][] = await page.evaluate(() => (window as any).__finderSamples)
+  expect(frames.some(([glyph, start, end]) => glyph === 0 && (start || end))).toBe(false)
+  expect(frames.some(([glyph, start, end]) => glyph! > 0 && start === 0 && end === 0)).toBe(true)
+  expect(frames.some(([, start, end]) => start! < 1 && start! > end! && end! > 0)).toBe(true)
+  expect(frames.at(-1)).toEqual([1, 1, 1])
+})
+
 for(const theme of ['light','dark'])test('crossfades a themed first-paint atmosphere into the live scene in '+theme,async({page,context})=>{
   await context.addInitScript(value=>{
     localStorage.setItem('photo-journal-theme',value)
@@ -121,6 +155,34 @@ for(const theme of ['light','dark'])test('crossfades a themed first-paint atmosp
     expect(frames.some(frame=>frame.canvas>0&&!frame.painted),'never reveal an unpainted canvas').toBe(false)
     expect(frames.some(frame=>frame.primer>.1&&frame.canvas>.1),'primer and live scene should overlap during the handoff').toBe(true)
   }finally{release()}
+})
+
+test('keeps the original canvas blend when a hidden tab resumes in either theme', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.goto('/')
+  const canvas = page.locator('[data-ambient-background]')
+  await expect(canvas).toHaveCSS('opacity', '0.85')
+  for (const theme of ['dark', 'light']) {
+    await page.locator(`[data-theme-choice="${theme}"]`).click()
+    await expect(canvas).toHaveAttribute('data-scene', theme === 'dark' ? 'night' : 'pond')
+    const states = await canvas.evaluate(async el => {
+      const arrival = el.getAnimations()[0]
+      const primer = document.querySelector('[data-ambient-primer]')!
+      async function change() {
+        document.dispatchEvent(new Event('visibilitychange'))
+        await new Promise(requestAnimationFrame)
+        return [el.getAttribute('data-running'), getComputedStyle(el).opacity, getComputedStyle(primer).opacity,
+          arrival === el.getAnimations()[0]]
+      }
+      // Playwright normally forces its pages to stay visible, even in a background tab.
+      Object.defineProperty(document, 'hidden', { configurable: true, value: true })
+      let hidden
+      try { hidden = await change() }
+      finally { Reflect.deleteProperty(document, 'hidden') }
+      return [hidden, await change()]
+    })
+    expect(states).toEqual([['false', '0.85', '0', true], ['true', '0.85', '0', true]])
+  }
 })
 
 test('respects disabled effects before client scripts load',async({page,context})=>{
@@ -243,6 +305,7 @@ test('fails open to readable SSR text without restarting when delayed scripts fi
     await expect(page.locator('html')).toHaveAttribute('data-app-ready','true')
     await expect(page.locator('[data-home-motion-root]')).toHaveAttribute('data-motion-mode','static')
     await expect(glyph).toBeVisible()
+    await expect(page.locator('.home-finder--end')).toHaveCSS('opacity','1')
     expect(await glyph.evaluate(node=>getComputedStyle(node).opacity)).toBe('1')
   }finally{release()}
 })

@@ -57,7 +57,7 @@ onMounted(() => {
         ambient.value.width = copyWidth; ambient.value.height = copyHeight
       }
       ambientContext.clearRect(0, 0, copyWidth, copyHeight)
-      if (liveAmbient.dataset.running === 'true') ambientContext.drawImage(liveAmbient, 0, 0, copyWidth, copyHeight)
+      if (liveAmbient.dataset.presented === 'true' && liveAmbient.dataset.enabled === 'true') ambientContext.drawImage(liveAmbient, 0, 0, copyWidth, copyHeight)
     }
   }
   const travelFrames = () => {

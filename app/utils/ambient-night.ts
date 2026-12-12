@@ -4,7 +4,8 @@ const tau = Math.PI * 2
 const trailLifetime = 1750
 const glintLifetime = 1750
 const lastGlintDelay = 240
-const maxTrailStars = 30
+// Limit how often new stars are born, never how many can finish fading.
+const trailInterval = 8
 type TimedPoint = { x: number, y: number, born: number }
 
 const noise = (seed: number) => {
@@ -14,7 +15,7 @@ const noise = (seed: number) => {
 
 // Alternate stronger glints with smaller ones. Each carries a few flecks that
 // peel away in different directions. Keep their shapes stable between frames.
-const sparkPatterns = Array.from({ length: maxTrailStars }, (_, i) => {
+const sparkPatterns = Array.from({ length: 30 }, (_, i) => {
   const bright = i % 3 === 0
   return {
     size: bright ? 11 + 4 * noise(i + 20) : 3.5 + 4 * noise(i + 24),
@@ -28,27 +29,78 @@ const sparkPatterns = Array.from({ length: maxTrailStars }, (_, i) => {
       return {
         dx: Math.cos(angle) * spread, dy: Math.sin(angle) * spread,
         size: .7 + noise(seed + 370) * 1.05, warm: noise(seed + 510) < .45,
-        delay, life: trailLifetime - delay - noise(seed + 620) * 430
+        delay, life: trailLifetime - delay
       }
     })
   }
 })
 
 // The primer renders the first 64 stars using these same coordinates and radii.
-export const nightStars = Array.from({ length: 280 }, (_, i) => {
+export const nightStars = Array.from({ length: 360 }, (_, i) => {
   const radius = .55 + noise(i + 1001) ** 3 * 2.1
   const phase = noise(i + 1501) * tau
   return {
     x: noise(i + 1), y: noise(i + 501), radius, phase, warm: i % 9 === 0,
     speed: .68 + radius * .86 + noise(i + 4501) * .34, waveOrigin: Math.sin(phase),
-    frequency: .00035 + noise(i) * .0004, delay: 100 + noise(i + 4001) * 450
+    frequency: .00068 + noise(i) * .00067, delay: 100 + noise(i + 4001) * 450
   }
 })
 
-const dust = Array.from({ length: 90 }, (_, i) => {
+const band = (x: number) => .76 - .78 * x - .085 * Math.sin(4.4 * x)
+const dust = Array.from({ length: 680 }, (_, i) => {
   const x = noise(i + 2001)
-  return { x, y: x * .46 + noise(i + 2501) * .22, opacity: .07 + noise(i + 3001) * .09, radius: .4 + noise(i + 3501) * .7 }
+  const scatter = noise(i + 6201) + noise(i + 7201) + noise(i + 8201) - 1.5
+  return {
+    x, y: i % 4 ? band(x) + scatter * .16 : noise(i + 2501),
+    opacity: .16 + noise(i + 3001) * .36, radius: .4 + noise(i + 3501) * .66
+  }
 })
+
+// Bake the distant sky once per orientation. Broad gas, bright filaments and
+// absorbing dust follow different folds so the band can break into wisps.
+function createStarCloud(portrait: boolean) {
+  const canvas = document.createElement('canvas')
+  const w = canvas.width = portrait ? 192 : 384, h = canvas.height = portrait ? 384 : 240
+  const ctx = canvas.getContext('2d')!
+  const image = ctx.createImageData(w, h)
+  const field = new Float32Array(w * h)
+  for (const size of [48, 24, 12, 6, 3, 1]) {
+    const columns = Math.ceil(w / size) + 1
+    const samples = Float32Array.from({ length: columns * (Math.ceil(h / size) + 1) }, (_, i) => noise(i + size * 391) - .5)
+    const weight = (size / 48) ** .35
+    for (let y = 0; y < h; y++) {
+      const row = Math.floor(y / size) * columns, v = ambientReveal(y % size, 0, size)
+      for (let x = 0; x < w; x++) {
+        const i = row + Math.floor(x / size), u = ambientReveal(x % size, 0, size)
+        const a = samples[i]! * (1 - u) + samples[i + 1]! * u
+        const b = samples[i + columns]! * (1 - u) + samples[i + columns + 1]! * u
+        field[y * w + x]! += weight * (a * (1 - v) + b * v)
+      }
+    }
+  }
+  const falloff = (distance: number) => Math.exp(-distance * distance)
+  for (let i = 0; i < field.length; i++) {
+    const x = i % w / w, y = Math.floor(i / w) / h
+    const gas = field[i]!, fold = field[field.length - 1 - i]!
+    const d = y - band(x) + fold * .088
+    const width = .15 + .05 * Math.sin(13 * x + fold)
+    const veil = falloff(d / (width * 1.65))
+    const rift = falloff((d + gas * .048 + .026 * Math.sin(x * 19)) / .038)
+    const rim = falloff((d - .064 - .045 * gas) / .052)
+    const density = Math.max(0, .66 + gas + fold * .3)
+    const filament = (falloff(d / width) + .52 * rim) * density * (1 - .84 * rift)
+    const light = Math.min(1.45, filament) * skyBrightness(x, y, 1, 1)
+    // Blue-green outskirts, cooler violet gas and a few pearly knots.
+    const violet = ambientReveal(x + fold * .32 + d * .7, .08, .76)
+    const pearl = ambientReveal(filament, .9, .85)
+    image.data[i * 4] = 9 + 9 * veil + (17 + violet * 29 + pearl * 24) * light
+    image.data[i * 4 + 1] = 20 + 9 * veil + (48 - violet * 16 + pearl * 12) * light
+    image.data[i * 4 + 2] = 32 + 26 * veil + (63 + violet * 24) * light
+    image.data[i * 4 + 3] = 92 + 36 * veil
+  }
+  ctx.putImageData(image, 0, 0)
+  return canvas
+}
 
 // Keep the middle of the page quieter behind the home quote.
 function skyBrightness(x: number, y: number, width: number, height: number) {
@@ -57,6 +109,7 @@ function skyBrightness(x: number, y: number, width: number, height: number) {
 }
 
 export function createNightScene(ctx: CanvasRenderingContext2D) {
+  let cloud: HTMLCanvasElement | undefined
   const flashes: TimedPoint[] = []
   const trail: (TimedPoint & { pattern: typeof sparkPatterns[number] })[] = []
   let lastTrailPoint: TimedPoint | undefined
@@ -77,31 +130,48 @@ export function createNightScene(ctx: CanvasRenderingContext2D) {
 
   function drawStars(time: number, width: number, height: number, arrival: number) {
     // Ease into the drift only after the fixed SVG primer has dissolved.
-    const drift = Math.max(0, arrival - 900) / 1000 * ambientReveal(arrival, 900, 1500) * 1.6
+    const seconds = Math.max(0, arrival - 900) / 1000
+    const ramp = Math.min(1, seconds)
+    const drift = 3.4 * (seconds - ramp + .5 * ramp * ramp)
     const dustOpacity = ambientReveal(arrival, 80, 1300)
-    const dustX = 14 * Math.sin(drift * .045), dustY = 7 * Math.sin(drift * .04)
-    for (const mote of dust) {
-      ctx.globalAlpha = dustOpacity * mote.opacity
-      disc(mote.x * width - dustX, mote.y * height + dustY, mote.radius, '#9dbddd')
+    const dustX = 32 * Math.sin(drift * .019), dustY = 13 * Math.sin(drift * .025)
+    if (dustOpacity > 0) {
+      const portrait = height > width
+      if (!cloud || (cloud.height > cloud.width) !== portrait) cloud = createStarCloud(portrait)
+      ctx.globalAlpha = dustOpacity
+      ctx.drawImage(cloud, -32 - dustX, -13 + dustY, width + 64, height + 26)
     }
-    const count = Math.min(nightStars.length, Math.max(100, Math.round(width * height / 11500)))
+    const grains = Math.min(dust.length, Math.max(165, Math.round(width * height / 2900)))
+    for (let i = 0; i < grains; i++) {
+      const mote = dust[i]!
+      ctx.globalAlpha = dustOpacity * mote.opacity
+      disc(mote.x * (width + 64) - 32 - dustX, mote.y * (height + 26) - 13 + dustY, mote.radius, '#b3d7f0')
+    }
+    const count = Math.min(nightStars.length, Math.max(104, Math.round(width * height / 8400)))
     const span = width + 32
     for (let i = 0; i < count; i++) {
       const star = nightStars[i]!
       // Wrap beyond the edge so even the largest halo disappears before recycling.
       const left = star.x * width - (drift * star.speed) % span
       const x = left < -16 ? left + span : left
-      const y = star.y * height + 7 * (Math.sin(drift * .085 + star.phase) - star.waveOrigin)
-      const glow = .65 + .25 * Math.sin(time * star.frequency + star.phase)
+      const y = star.y * height + 10 * (Math.sin(drift * .06 + star.phase) - star.waveOrigin)
+      const pulse = .5 + .5 * Math.sin(time * star.frequency + star.phase)
+      const glow = .37 + .62 * pulse
       const opacity = glow * skyBrightness(x, y, width, height) * (i < 64 ? 1 : ambientReveal(arrival, star.delay, 1100))
       if (star.radius > 1.8) {
-        ctx.globalAlpha = opacity * .43
-        halo(x, y, star.radius * 5, star.warm)
-        ctx.strokeStyle = star.warm ? '#ffe7b7' : '#dcecff'; ctx.lineWidth = .6
-        ctx.beginPath(); ctx.moveTo(x - 4, y); ctx.lineTo(x + 4, y); ctx.moveTo(x, y - 4); ctx.lineTo(x, y + 4); ctx.stroke()
+        ctx.globalAlpha = opacity * .57
+        halo(x, y, star.radius * (4 + pulse * 2), star.warm)
+        const ray = star.radius * (1.4 + 2.45 * pulse ** 5)
+        ctx.globalAlpha = opacity * .82
+        ctx.fillStyle = star.warm ? '#ffe7b7' : '#dcecff'
+        ctx.beginPath()
+        ctx.moveTo(x, y - ray); ctx.lineTo(x + 1, y - 1); ctx.lineTo(x + ray * .76, y)
+        ctx.lineTo(x + 1, y + 1); ctx.lineTo(x, y + ray); ctx.lineTo(x - 1, y + 1)
+        ctx.lineTo(x - ray * .76, y); ctx.lineTo(x - 1, y - 1); ctx.fill()
       }
       ctx.globalAlpha = opacity
       disc(x, y, star.radius, star.warm ? '#f5dcb3' : '#d5e8ff')
+      if (star.radius > 1.8) disc(x, y, star.radius * .54, '#fffef8')
     }
   }
 
@@ -183,14 +253,13 @@ export function createNightScene(ctx: CanvasRenderingContext2D) {
     const distance = last ? Math.hypot(x - last.x, y - last.y) : 0
     // Sample by distance, including intermediate points on a fast sweep. A
     // pause or a jump across the window starts a fresh stroke at the cursor.
-    if (last && distance < (elapsed > 90 ? 9 : 19)) return false
+    if (last && (elapsed < trailInterval || distance < (elapsed > 90 ? 9 : 19))) return false
     const connected = last && elapsed < 160 && distance < 320
     if (!connected) patternIndex = 0
-    const steps = connected ? Math.min(6, Math.max(1, Math.round(distance / 23))) : 1
+    const steps = connected ? Math.min(Math.floor(elapsed / trailInterval), Math.max(1, Math.round(distance / 23))) : 1
     for (let i = 1; i <= steps; i++) {
       const pattern = sparkPatterns[patternIndex++ % sparkPatterns.length]!
       const f = i / steps
-      if (trail.length >= maxTrailStars) trail.shift()
       trail.push({
         x: last ? last.x + (x - last.x) * f : x,
         y: last ? last.y + (y - last.y) * f : y,
@@ -203,14 +272,13 @@ export function createNightScene(ctx: CanvasRenderingContext2D) {
   }
 
   function drawTrail(time: number) {
-    while (trail.length && time - trail[0]!.born >= trailLifetime) trail.shift()
-    for (let i = 0; i < trail.length; i++) {
-      const { x, y, born, pattern } = trail[i]!
+    let expired = 0
+    while (expired < trail.length && time - trail[expired]!.born >= trailLifetime) expired++
+    if (expired) trail.splice(0, expired)
+    for (const { x, y, born, pattern } of trail) {
       const age = time - born
       if (age < 0) continue
-      // On a fast swipe, taper the tail before the oldest samples are evicted.
-      const taper = ambientReveal(maxTrailStars - trail.length + i + 1, 0, 10)
-      const shine = taper * (.36 + .64 * ambientReveal(age, 0, 85)) * (1 - ambientReveal(age, 95, 840))
+      const shine = (.36 + .64 * ambientReveal(age, 0, 85)) * (1 - ambientReveal(age, 95, 840))
       if (shine > .01) shineStar(x, y + pattern.offset - age * .009, pattern.size, pattern.warm, shine)
       for (const fleck of pattern.flecks) {
         const fleckAge = age - fleck.delay
@@ -220,7 +288,7 @@ export function createNightScene(ctx: CanvasRenderingContext2D) {
         // existing halos into mist as their pinpoints fade.
         const drift = 1 - (1 - progress) ** 5
         const px = x + fleck.dx * drift, py = y + fleck.dy * drift - 30 * progress * progress
-        const glow = taper * ambientReveal(fleckAge, 0, 70) * (1 - ambientReveal(progress, .12, .88))
+        const glow = ambientReveal(fleckAge, 0, 70) * (1 - ambientReveal(progress, .12, .88))
         const diffusion = ambientReveal(progress, .16, .84)
         const radius = fleck.size * (1 - .45 * progress)
         ctx.globalAlpha = glow * (.55 - .33 * ambientReveal(progress, .1, .48))

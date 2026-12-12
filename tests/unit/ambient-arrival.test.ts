@@ -16,17 +16,20 @@ it('unfolds from the first rendered frame instead of the page clock and preserve
   scene.resize();scene.draw(51800)
   expect(scenes.pond.draw).toHaveBeenLastCalledWith(51800,1800)
 })
-it('restarts scene arrival on resume or an actual theme change, not routine synchronization',()=>{
+it('keeps the scene clock and bitmap on resume, but restarts arrival on an actual theme change',()=>{
   const scene=renderer()
   scene.draw(100);scene.setTheme('pond');scene.draw(600)
   expect(scenes.pond.draw).toHaveBeenLastCalledWith(600,500)
   scene.setTheme('night');scene.draw(1000)
   expect(scenes.night.draw).toHaveBeenLastCalledWith(1000,1440,900,0)
-  scene.clear();scene.draw(5000)
-  expect(scenes.night.draw).toHaveBeenLastCalledWith(5000,1440,900,0)
+  scene.resize();scene.setTheme('night');scene.draw(5000)
+  expect(scenes.pond.resize).toHaveBeenCalledOnce()
+  expect(scenes.night.draw).toHaveBeenLastCalledWith(5000,1440,900,4000)
+  scene.setTheme('pond');scene.draw(5100)
+  expect(scenes.pond.draw).toHaveBeenLastCalledWith(5100,0)
 })
 
-it('routes in-bounds pointer samples and clicks to the night sky and resets it on suspend and theme change',()=>{
+it('routes in-bounds pointer samples and clicks to the night sky and resets it only on theme change',()=>{
   const scene=createAmbientRenderer({getContext:()=>({clearRect:vi.fn(),setTransform:vi.fn()}),getBoundingClientRect:()=>({width:640,height:480,left:20,top:15})} as unknown as HTMLCanvasElement)
   scene.setTheme('night')
   scenes.night.reset.mockClear()
@@ -39,10 +42,8 @@ it('routes in-bounds pointer samples and clicks to the night sky and resets it o
   expect(scenes.pond.interact).not.toHaveBeenCalled()
   scene.setTheme('night')
   expect(scenes.night.reset).not.toHaveBeenCalled()
-  scene.clear()
-  expect(scenes.night.reset).toHaveBeenCalledOnce()
   scene.setTheme('pond')
-  expect(scenes.night.reset).toHaveBeenCalledTimes(2)
+  expect(scenes.night.reset).toHaveBeenCalledOnce()
   scene.interact(50,60,200)
   expect(scenes.pond.interact).toHaveBeenCalledExactlyOnceWith(30,45,200,false)
 })

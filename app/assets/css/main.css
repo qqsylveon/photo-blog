@@ -279,13 +279,14 @@ h1 {
 .home-quote-line { display:block; text-wrap:balance; }
 /* Hang the empty half of trailing full-width punctuation beyond the text measure. */
 .home-glyph-mask.is-terminal { margin-inline-end:-.5em; }
+.home-finder { display:none; }
 @media (min-height: 600px) {
   .gallery-invitation h1 {
     --finder-stroke: clamp(2px, .05em, 3px);
     max-width: min(100%, calc(100vw - 2rem - 1.8em));
   }
-  .gallery-invitation h1::before, .gallery-invitation h1::after {
-    content:"";
+  .home-finder {
+    display:block;
     position:absolute;
     width:.66em;
     height:.66em;
@@ -293,8 +294,8 @@ h1 {
     pointer-events:none;
     transition:border-color 180ms ease;
   }
-  .gallery-invitation h1::before { top:-.18em; left:-.9em; border-width:var(--finder-stroke) 0 0 var(--finder-stroke); border-radius:.2em 0 0; }
-  .gallery-invitation h1::after { bottom:-.18em; right:-.9em; border-width:0 var(--finder-stroke) var(--finder-stroke) 0; border-radius:0 0 .2em; }
+  .home-finder--start { top:-.18em; left:-.9em; border-width:var(--finder-stroke) 0 0 var(--finder-stroke); border-radius:.2em 0 0; transform-origin:top left; }
+  .home-finder--end { bottom:-.18em; right:-.9em; border-width:0 var(--finder-stroke) var(--finder-stroke) 0; border-radius:0 0 .2em; transform-origin:bottom right; }
 }
 .home-glyph-mask { display:inline-block; overflow:clip; vertical-align:top; padding-block:.08em; margin-block:-.08em; }
 .home-glyph { display:inline-block; white-space:pre; }
@@ -969,5 +970,5 @@ h1 {
 
 /* Keep SSR copy from flashing before the coordinated client entrance. */
 @media (prefers-reduced-motion: no-preference) {
-  html[data-home-entry="pending"] .home-page :is([data-home-motion="gallery-character"],[data-home-motion="gallery-copy"]) { visibility:hidden; }
+  html[data-home-entry="pending"] .home-page :is([data-home-motion="gallery-character"],[data-home-motion="gallery-finder"],[data-home-motion="gallery-copy"]) { visibility:hidden; }
 }

@@ -69,6 +69,7 @@ export const useHomeAnimations = (root: Ref<HTMLElement | null>): void => {
             }
           })
             .from(galleryInvitation.querySelectorAll('[data-home-motion="gallery-character"]'), { opacity: 0, yPercent: 115, duration: 1.95, stagger: { amount: 1.15 } }, .22)
+            .from(galleryInvitation.querySelectorAll('[data-home-motion="gallery-finder"]'), { opacity: 0, scale: .72, ease: 'sine.inOut', duration: 1.85, stagger: .28 }, .45)
             .from(galleryInvitation.querySelectorAll('[data-home-motion="gallery-copy"]'), { opacity: 0, y: 10, duration: 1.4, stagger: .2 }, 1.85)
         }
 

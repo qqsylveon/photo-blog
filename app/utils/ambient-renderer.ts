@@ -4,7 +4,7 @@ import { createPondScene } from './ambient-pond'
 export const createAmbientRenderer = (canvas: HTMLCanvasElement) => {
   const ctx = canvas.getContext('2d')!
   const night = createNightScene(ctx), pond = createPondScene(ctx)
-  let width = 1, height = 1, originX = 0, originY = 0, theme: 'night' | 'pond' = 'pond'
+  let width = 0, height = 0, originX = 0, originY = 0, ratio = 0, theme: 'night' | 'pond' = 'pond'
   let arrivalStart: number | undefined
   function reset() {
     pond.reset()
@@ -13,9 +13,12 @@ export const createAmbientRenderer = (canvas: HTMLCanvasElement) => {
   }
   function resize() {
     const bounds = canvas.getBoundingClientRect()
-    width = Math.max(1, bounds.width || innerWidth); height = Math.max(1, bounds.height || innerHeight)
     originX = bounds.left; originY = bounds.top
-    const ratio = Math.min(devicePixelRatio || 1, 1.5, Math.sqrt(2500000 / (width * height)))
+    const w = Math.max(1, bounds.width || innerWidth), h = Math.max(1, bounds.height || innerHeight)
+    const scale = Math.min(devicePixelRatio || 1, 1.5, Math.sqrt(2500000 / (w * h)))
+    // Even assigning the same canvas width erases the current frame.
+    if (w === width && h === height && scale === ratio) return
+    width = w; height = h; ratio = scale
     canvas.width = Math.round(width * ratio); canvas.height = Math.round(height * ratio)
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
     pond.resize(width, height)
@@ -34,7 +37,6 @@ export const createAmbientRenderer = (canvas: HTMLCanvasElement) => {
       const arrival = Math.max(0, time - arrivalStart)
       ctx.clearRect(0, 0, width, height)
       theme === 'night' ? night.draw(time, width, height, arrival) : pond.draw(time, arrival)
-    },
-    clear() { ctx.clearRect(0, 0, width, height); reset() }
+    }
   }
 }

@@ -7,7 +7,7 @@ const canvas = ref<HTMLCanvasElement | null>(null), running = ref(false), presen
 let cleanup = () => {}
 onMounted(() => {
   const markReady = () => {
-    if (!canvas.value) return
+    if (!canvas.value || canvas.value.dataset.ambientReady === 'true') return
     canvas.value.dataset.ambientReady = 'true'
     window.dispatchEvent(new Event(AMBIENT_READY))
   }
@@ -15,32 +15,33 @@ onMounted(() => {
   const renderer = createAmbientRenderer(canvas.value), loop = createAmbientLoop(renderer.draw)
   const motion = matchMedia('(prefers-reduced-motion: reduce)')
   const sync = () => {
-    const wasRunning = running.value
-    scene.value = document.documentElement.dataset.theme === 'dark' ? 'night' : 'pond'
-    renderer.setTheme(scene.value)
+    const nextScene = document.documentElement.dataset.theme === 'dark' ? 'night' : 'pond'
+    const changed = scene.value !== nextScene
+    scene.value = nextScene
+    if (changed) renderer.setTheme(nextScene)
     const blocked = Boolean(document.querySelector('.photo-lightbox, dialog[open]'))
-    running.value = enabled.value && !document.hidden && !motion.matches && !blocked
-    if (running.value) {
-      if (!wasRunning) nextTick(() => {
-        if (!canvas.value || !running.value) return
-        renderer.resize()
-        renderer.draw(performance.now())
-        presented.value = true
-        markReady()
-        loop.start()
-      })
-      else loop.start()
-    } else { loop.stop(); renderer.clear(); presented.value = false; markReady() }
+    const show = enabled.value && !motion.matches
+    const animate = show && !document.hidden && !blocked
+    // Suspending the loop must not undo the handoff from the SSR primer.
+    // Repaint at the current scene time before the first visible frame.
+    if (show && (!presented.value || changed || (animate && !running.value))) {
+      renderer.resize()
+      renderer.draw(performance.now())
+      presented.value = true
+    }
+    if (animate !== running.value) animate ? loop.start() : loop.stop()
+    running.value = animate
+    markReady()
   }
   const themeObserver = new MutationObserver(sync), overlayObserver = new MutationObserver(sync)
   themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
   overlayObserver.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['open', 'data-state'] })
   const stopWatch = watch(enabled, sync)
   const resize = () => {
+    if (!running.value || document.hidden) return
     renderer.resize()
     // Resizing clears the bitmap; repaint before yielding to the scheduled loop.
-    if (running.value) renderer.draw(performance.now())
-    sync()
+    renderer.draw(performance.now())
   }
   const pointer = (event: PointerEvent) => {
     if (!running.value) return
@@ -69,12 +70,13 @@ onMounted(() => {
 onBeforeUnmount(() => cleanup())
 </script>
 <template>
-  <SiteAmbientPrimer :ready="presented && running" :enabled="enabled" />
-  <canvas ref="canvas" class="ambient-background" data-ambient-background :data-running="running" :data-presented="presented" :data-scene="scene" aria-hidden="true"></canvas>
+  <SiteAmbientPrimer :ready="presented" :enabled="enabled" />
+  <canvas ref="canvas" class="ambient-background" data-ambient-background :data-enabled="enabled" :data-running="running" :data-presented="presented" :data-scene="scene" aria-hidden="true"></canvas>
 </template>
 <style scoped>
 .ambient-background { opacity:0; }
-.ambient-background[data-running="true"][data-presented="true"] { animation:ambient-arrive 900ms cubic-bezier(.22,.61,.36,1) both; }
+.ambient-background[data-enabled="false"] { visibility:hidden; }
+.ambient-background[data-presented="true"] { animation:ambient-arrive 900ms cubic-bezier(.22,.61,.36,1) both; }
 @keyframes ambient-arrive { from { opacity:0; } to { opacity:.85; } }
 @media(prefers-reduced-motion:reduce) { .ambient-background { animation:none !important; opacity:0; } }
 </style>

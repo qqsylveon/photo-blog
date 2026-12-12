@@ -1,5 +1,14 @@
-import { expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createNightScene, nightStars } from '../../app/utils/ambient-night'
+
+const putImageData = vi.fn()
+beforeEach(() => {
+  putImageData.mockClear()
+  vi.stubGlobal('document', { createElement: () => ({ getContext: () => ({
+    createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData
+  }) }) })
+})
+afterEach(() => vi.unstubAllGlobals())
 
 // Record only the primitives needed to compare successive frames.
 function sky() {
@@ -8,7 +17,7 @@ function sky() {
   const gradient = { addColorStop() {} }
   let trails = 0
   const context = {
-    globalAlpha: 1, save() {}, restore() {}, beginPath() {}, fill() {}, stroke() {}, moveTo() {}, lineTo() {},
+    globalAlpha: 1, save() {}, restore() {}, drawImage() {}, beginPath() {}, fill() {}, stroke() {}, moveTo() {}, lineTo() {},
     quadraticCurveTo(_cx: number, _cy: number, x: number, y: number) { curves.push({ x, y, alpha: this.globalAlpha }) },
     arc(x: number, y: number, radius: number) { circles.push([x, y, radius, this.globalAlpha]) },
     createRadialGradient() { return gradient },
@@ -36,10 +45,11 @@ it('keeps the primer aligned for the crossfade, then drifts smoothly on the scen
   expect(start.y).toBeCloseTo(nightStars[0]!.y * 900)
   expect(frame(900).x).toBeCloseTo(start.x)
   const later = frame(9000)
-  expect(start.x - later.x).toBeGreaterThan(34)
-  expect(start.x - later.x).toBeLessThan(40)
-  expect(Math.abs(frame(9050).x - later.x)).toBeLessThan(.3)
+  expect(start.x - later.x).toBeGreaterThan(66)
+  expect(start.x - later.x).toBeLessThan(80)
+  expect(Math.abs(frame(9050).x - later.x)).toBeLessThan(.6)
   expect(frame(9000)).toEqual(later)
+  expect(putImageData).toHaveBeenCalledOnce()
 })
 
 it.each([390, 1440])('leaves pauses between showers and sometimes pairs meteors at %ipx', width => {
@@ -126,14 +136,30 @@ it('fills gaps in a quick sweep without drawing a bridge after a pause', () => {
   expect(resumed.some(star => star.x >= 520)).toBe(true)
 })
 
-it('bounds the night trail and clears existing stars and the movement sample on reset', () => {
+it('gives the first stroke the same full lifetime during a rapid sweep as when the mouse stops', () => {
+  const still = sky(), fast = sky(), background = sky()
+  for (const scene of [still, fast]) scene.interact(50, 40, 50000, false)
+  for (let i = 0; i < 160; i++) fast.interact(550 + (i % 8) * 90, 200, 50008 + i * 4, false)
+  const firstStroke = (scene: ReturnType<typeof sky>, time: number) => {
+    const frame = scene.frame(time)
+    return frame.circles.slice(background.frame(time).circles.length).filter(([x]) => x! < 100)
+  }
+  for (const time of [650, 1000, 1450, 1749]) {
+    const first = firstStroke(still, time)
+    expect(first.length).toBeGreaterThan(0)
+    expect(firstStroke(fast, time)).toEqual(first)
+  }
+  expect(firstStroke(fast, 1750)).toHaveLength(0)
+  expect(fast.frame(1750).circles.length).toBeGreaterThan(background.frame(1750).circles.length)
+  expect(fast.frame(2400)).toEqual(background.frame(2400))
+})
+
+it('limits birth rate on high-frequency pointers and clears the movement sample on reset', () => {
   const { frame, interact, reset } = sky()
-  for (let i = 0; i < 100; i++) interact(30 + (i % 8) * 140, 40, 50000 + 8 * i, false)
+  for (let i = 0; i < 800; i++) interact(30 + (i % 9) * 140, 40, 50000 + i, false)
   const sweep = frame(813)
-  expect(sweep.glints.length).toBeGreaterThan(3)
-  expect(sweep.glints.length).toBeLessThanOrEqual(32)
+  expect(sweep.glints).toHaveLength(100)
   expect(sweep.glints[0]!.alpha).toBeLessThan(sweep.glints.at(-1)!.alpha)
-  expect(sweep.circles.length - sky().frame(813).circles.length).toBeLessThanOrEqual(256)
   reset()
   expect(frame(813)).toEqual(sky().frame(813))
   interact(465, 40, 50813, false)

@@ -11,7 +11,9 @@ it('keeps the source water moving during pending navigation and stops copying wh
   vi.stubGlobal('cancelAnimationFrame', cancel)
   const paint = { drawImage: vi.fn(), clearRect: vi.fn() }
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(paint as any)
-  const live = document.createElement('canvas'); live.dataset.ambientBackground = ''; live.dataset.running = 'true'; live.width = 640; live.height = 480; document.body.append(live)
+  const live = document.createElement('canvas')
+  Object.assign(live.dataset, { ambientBackground: '', running: 'true', presented: 'true', enabled: 'true' })
+  live.width = 640; live.height = 480; document.body.append(live)
   const wrapper = mount(CyclistTransition, { props: { snapshot: { html: '', scrollY: 0 }, running: false } })
   try {
     expect(paint.drawImage).toHaveBeenCalledOnce()
@@ -20,7 +22,10 @@ it('keeps the source water moving during pending navigation and stops copying wh
     expect(paint.drawImage).toHaveBeenCalledTimes(2)
     live.dataset.running = 'false'
     frames.shift()!(performance.now() + 80)
-    expect(paint.drawImage).toHaveBeenCalledTimes(2)
+    expect(paint.drawImage).toHaveBeenCalledTimes(3)
+    live.dataset.enabled = 'false'
+    frames.shift()!(performance.now() + 120)
+    expect(paint.drawImage).toHaveBeenCalledTimes(3)
     expect(wrapper.get('canvas').attributes('width')).toBe('640')
   } finally { wrapper.unmount(); live.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals() }
   expect(cancel).toHaveBeenCalled()

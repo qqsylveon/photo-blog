@@ -77,11 +77,17 @@ test('keeps a pending feed out of the empty state and adds restrained card lift'
   await expect(page.locator('.route-curtain')).toHaveAttribute('data-state','idle')
   if(!isMobile){
     await page.mouse.move(0,0)
-    const card=page.locator('.moment-card'),before=await card.boundingBox()
-    await card.hover();await page.waitForTimeout(450)
-    const after=await card.boundingBox()
-    expect(before!.y-after!.y).toBeGreaterThan(1)
-    expect(before!.y-after!.y).toBeLessThan(5)
+    // Hover may scroll the nested feed to expose the whole card on short screens.
+    // Measure the card's own lift independently of that scroll.
+    const card = page.locator('.moment-card')
+    await card.hover()
+    const lift = await card.evaluate(async el => {
+      await new Promise(requestAnimationFrame)
+      await Promise.all(el.getAnimations().map(animation => animation.finished))
+      return -new DOMMatrix(getComputedStyle(el).transform).m42
+    })
+    expect(lift).toBeGreaterThan(1)
+    expect(lift).toBeLessThan(5)
   }
   await page.emulateMedia({reducedMotion:'reduce'})
   await page.goto('/')

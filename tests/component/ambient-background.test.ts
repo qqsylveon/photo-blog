@@ -5,7 +5,7 @@ import { expect, it, vi } from 'vitest'
 import AmbientBackground from '../../app/components/site/AmbientBackground.vue'
 
 const renderer = vi.hoisted(() => ({
-  resize: vi.fn(), draw: vi.fn(), clear: vi.fn(), setTheme: vi.fn(), interact: vi.fn()
+  resize: vi.fn(), draw: vi.fn(), setTheme: vi.fn(), interact: vi.fn()
 }))
 vi.mock('../../app/utils/ambient-renderer', () => ({ createAmbientRenderer: () => renderer }))
 
@@ -41,12 +41,24 @@ it('samples primary mouse movement and keeps night clicks limited to active empt
     click()
     expect(renderer.interact).toHaveBeenLastCalledWith(215, 127, expect.any(Number), true)
     const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    renderer.draw.mockClear()
+    renderer.resize.mockClear()
+    renderer.setTheme.mockClear()
     document.dispatchEvent(new Event('visibilitychange'))
-    expect(renderer.clear).toHaveBeenCalled()
+    window.dispatchEvent(new Event('resize'))
+    await nextTick()
+    expect(wrapper.get('canvas').attributes('data-running')).toBe('false')
+    expect(wrapper.get('canvas').attributes('data-presented')).toBe('true')
+    expect(renderer.resize).not.toHaveBeenCalled()
+    expect(renderer.draw).not.toHaveBeenCalled()
     click()
     move()
     hidden.mockReturnValue(false)
     document.dispatchEvent(new Event('visibilitychange'))
+    await nextTick()
+    expect(renderer.draw).toHaveBeenCalledOnce()
+    expect(renderer.setTheme).not.toHaveBeenCalled()
+    expect(wrapper.get('canvas').attributes('data-running')).toBe('true')
     media.matches = true
     media.dispatchEvent(new Event('change'))
     click()
@@ -63,6 +75,7 @@ it('samples primary mouse movement and keeps night clicks limited to active empt
     dialog.open = true
     blank.append(dialog)
     await vi.waitFor(() => expect(wrapper.get('canvas').attributes('data-running')).toBe('false'))
+    expect(wrapper.get('canvas').attributes('data-presented')).toBe('true')
     click()
     move()
     dialog.remove()
