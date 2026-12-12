@@ -8,6 +8,8 @@ export type SiteCopy = {
   aboutRideVariant: AboutRideVariant
 }
 export type PostImage = { id: string; image: PublicImage }
-export type PublicPost = { id: string; title: string; body: string; bodyDoc?: PostDocument; topic: string; topicLabel?: string; images: PostImage[]; publishedAt: string; updatedAt: string; viewCount: number }
-export type AdminPost = PublicPost & { imageIds: string[]; status: 'draft' | 'published' | 'deleted'; visibility: 'public' | 'private'; createdAt: string }
+type PostContent = { id: string; title: string; body: string; bodyDoc?: PostDocument; topic: string; topicLabel?: string; images: PostImage[]; publishedAt: string; updatedAt: string; viewCount: number; likeCount: number }
+export type PostLike = { likeCount: number; liked: boolean }
+export type PublicPost = PostContent & { liked: boolean }
+export type AdminPost = PostContent & { imageIds: string[]; status: 'draft' | 'published' | 'deleted'; visibility: 'public' | 'private'; createdAt: string }
 export type PostPage = { items: PublicPost[]; nextCursor: string | null }

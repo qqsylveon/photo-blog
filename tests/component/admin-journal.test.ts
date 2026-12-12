@@ -22,11 +22,12 @@ beforeEach(() => {
   for (const [name, value] of Object.entries({ computed, ref, onDeactivated, toRaw, watch })) vi.stubGlobal(name, value)
   vi.stubGlobal('definePageMeta', () => {})
   vi.stubGlobal('useAdminFeedback', () => {})
+  vi.stubGlobal('$fetch', vi.fn().mockResolvedValue({}))
 })
 afterEach(() => vi.unstubAllGlobals())
 
 it('treats unpublished posts as drafts regardless of their planned audience', async () => {
-  const base = { body: '正文', topic: 'life', images: [], viewCount: 0 }
+  const base = { body: '正文', topic: 'life', images: [], viewCount: 0, likeCount: 0 }
   const posts = [
     { ...base, id: '1', title: '仅自己看', status: 'published', visibility: 'private' },
     { ...base, id: '2', title: '公开的', status: 'published', visibility: 'public' },
@@ -49,7 +50,7 @@ it('treats unpublished posts as drafts regardless of their planned audience', as
 })
 
 it('keeps rich formatting and explicit line breaks in a draft card', async () => {
-  const base = { topic: 'life', images: [], viewCount: 0, status: 'draft', visibility: 'public' }
+  const base = { topic: 'life', images: [], viewCount: 0, likeCount: 0, status: 'draft', visibility: 'public' }
   const text = '👨‍👩‍👧‍👦' + '雨'.repeat(150) + '👩🏽‍💻'
   const posts = [{
     ...base, id: '1', title: '春日', body: '第一行\n' + text,
@@ -70,7 +71,7 @@ it('keeps rich formatting and explicit line breaks in a draft card', async () =>
 
 it('renders an untitled legacy post as one intact plain-text body', async () => {
   const body = '第一行\n' + '花'.repeat(31) + '👨‍👩‍👧‍👦' + '雨'.repeat(110) + '👩🏽‍💻'
-  const posts = [{ id: '1', title: '', body, topic: 'life', images: [], viewCount: 0, status: 'published', visibility: 'public' }]
+  const posts = [{ id: '1', title: '', body, topic: 'life', images: [], viewCount: 0, likeCount: 0, status: 'published', visibility: 'public' }]
   vi.stubGlobal('useFetch', async () => ({ data: ref(posts), pending: ref(false), error: ref(null) }))
   const page = await renderPage(PostList)
   expect(page.find('article h2').exists()).toBe(false)

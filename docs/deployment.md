@@ -124,6 +124,12 @@ bash deploy/update.sh --rollback 20261211T093000Z-123456789abc
 
 更新后检查公网首页、照片和后台。若本机检查成功但公网异常，用 `journalctl -u photo-blog -n 80 --no-pager` 和 `nginx -t` 排查，再检查 DNS、证书和缓存。只在源码目录构建并重启服务无法更新其他工作目录里的程序。
 
+## 动态点赞
+
+更新后，首次访问动态时应用会在原 SQLite 数据库内自动创建 `post_likes` 表。无需手工迁移。浏览器沿用有效期一年的 `journal_visitor` Cookie，每条公开动态可点赞一次，再点一次取消。换设备、清除 Cookie 或 Cookie 过期后，之前的赞会保留，新访客身份可以再次点赞。后台的「本浏览器不计入浏览量」只影响浏览统计。
+
+主站需通过 HTTPS 访问，反向代理应转发 Cookie 并允许 `PUT`。请让 `/about`、`/api/public/posts` 和其子路径保留应用返回的 `private, no-store`，避免缓存其他访客的点赞状态。上线后可在两个独立浏览器里各点一次赞，刷新后台确认共两赞，再用其中一个浏览器取消，确认剩余一赞。
+
 ## 备份
 
 在源码目录执行 `node --env-file=/opt/photo-blog/.env scripts/backup.mjs` 生成 SQLite 一致性备份，需确认环境变量指向真实数据目录。另行备份媒体目录、环境配置和两只 OSS 桶，备份保存在程序目录之外并定期验证可恢复性。版本归档只包含程序。

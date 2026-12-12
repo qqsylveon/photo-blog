@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { topicLabel, formatPostDate } from '#shared/notebook'
-import type { PublicPost } from '../../../shared/types/notebook'
+import type { PostLike, PublicPost } from '../../../shared/types/notebook'
+import MomentLike from './MomentLike.vue'
 import PostRichBody from './PostRichBody'
 import { excludeLocalViews } from '~/utils/view-preference'
 const props = defineProps<{ post: PublicPost; author: string; avatar?:string; readable: boolean }>()
-const emit = defineEmits<{ images: [post: PublicPost, index: number] }>()
+const emit = defineEmits<{ images: [post: PublicPost, index: number]; like: [id: string, state: PostLike] }>()
 const root = ref<HTMLElement | null>(null), total = ref(props.post.viewCount)
 let observer: IntersectionObserver | undefined, timer: ReturnType<typeof setTimeout> | undefined
 let counted = false, disposed = false, intersecting = false, pending = false
@@ -38,6 +39,12 @@ onBeforeUnmount(() => { disposed = true; clearTimeout(timer); observer?.disconne
     <div v-if="post.images.length" class="moment-images" :class="{ 'moment-images--single': post.images.length === 1 }">
       <button v-for="(asset, index) in post.images" :key="asset.id" type="button" :aria-label="`查看第${index + 1}张图片`" @click="emit('images', post, index)"><UiProgressiveImage :src="asset.image.src" :srcset="asset.image.srcset" :width="asset.image.width" :height="asset.image.height" :alt="post.title ? `${post.title} · 配图${index + 1}` : `动态配图${index + 1}`" loading="lazy" sizes="(max-width: 720px) 85vw, 680px"/></button>
     </div>
-    <footer class="moment-meta"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg><span data-post-views>{{ total }} 次浏览</span></footer>
+    <footer class="moment-meta">
+      <span class="moment-views">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+        <span data-post-views>{{ total }} 次浏览</span>
+      </span>
+      <MomentLike :post="post" @change="emit('like', post.id, $event)" />
+    </footer>
   </article>
 </template>

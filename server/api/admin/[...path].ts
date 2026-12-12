@@ -61,6 +61,7 @@ export default defineEventHandler(async event => {
         return {avatar:await createProfileAvatar(Buffer.concat(chunks))}
       } finally {processing=false}
     }
+    if (path[0] === 'post-likes' && path.length === 1 && method === 'GET') return getNotebookStore().listLikeCounts()
     if (path[0] === 'posts') {
       const notebook = getNotebookStore(), id = path[1]
       if (!id && method === 'GET') return notebook.listAdminPosts()

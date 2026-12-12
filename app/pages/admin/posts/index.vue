@@ -5,10 +5,38 @@ import { formatPostDate, topicLabel } from '#shared/notebook'
 import JournalFilters from '~/components/admin/JournalFilters.vue'
 import MomentBodyPreview from '~/components/notebook/MomentBodyPreview.vue'
 import MomentBodyWidth from '~/components/notebook/MomentBodyWidth.vue'
+import { usePostLikeUpdates } from '~/composables/usePostLikeUpdates'
+import { onPageActive } from '~/utils/active-page'
 import type { AdminPost } from '../../../../shared/types/notebook'
 defineOptions({ name: 'AdminPostLibrary' })
 definePageMeta({ layout: 'admin', middleware: 'admin', keepalive: true, scrollToTop: false })
 const { data: posts,pending:loadPending, refresh, error: loadError } = await useFetch<AdminPost[]>('/api/admin/posts',{key:'admin-posts',lazy:true})
+usePostLikeUpdates((id, { likeCount }) => {
+  if (posts.value) posts.value = posts.value.map(post => post.id === id ? { ...post, likeCount } : post)
+})
+// A like can arrive between SSR and hydration, or on a different device.
+// Reconcile totals only, without replacing the feed or disturbing its scroll.
+onPageActive(() => {
+  const controller = new AbortController()
+  let request = 0
+  async function syncCounts() {
+    const snapshot = posts.value
+    if (!snapshot?.length) return
+    const current = ++request
+    try {
+      const counts = await $fetch<Record<string, number>>('/api/admin/post-likes', { signal: controller.signal })
+      if (controller.signal.aborted || current !== request || posts.value !== snapshot) return
+      if (snapshot.every(post => post.likeCount === (counts[post.id] ?? 0))) return
+      posts.value = snapshot.map(post => {
+        const likeCount = counts[post.id] ?? 0
+        return post.likeCount === likeCount ? post : { ...post, likeCount }
+      })
+    } catch { /* Leave the last confirmed numbers visible until the next visit. */ }
+  }
+  void syncCounts()
+  window.addEventListener('focus', syncCounts)
+  return () => { controller.abort(); window.removeEventListener('focus', syncCounts) }
+})
 const message = ref(''), error = ref(''), pendingDelete = ref(''), busy = ref(false)
 const labels = { all: '全部', public: '公开', private: '私密', draft: '草稿' }
 type PostFilter = keyof typeof labels
@@ -66,7 +94,10 @@ useAdminFeedback(message,error)
             </div>
           </div>
           <footer class="admin-row-actions">
-            <span class="post-views"><UiIcon name="eye"/>{{ post.viewCount }} 次浏览</span>
+            <span class="post-stats">
+              <span class="post-views"><UiIcon name="eye"/>{{ post.viewCount }} 次浏览</span>
+              <span data-post-likes><UiIcon name="heart"/>{{ post.likeCount ?? 0 }} 赞</span>
+            </span>
             <template v-if="pendingDelete === post.id">
               <span>确认移除此动态？</span>
               <button class="admin-secondary" :disabled="busy" @click="remove(post.id)">确认移除</button>
@@ -163,14 +194,20 @@ useAdminFeedback(message,error)
   border-top: 1px solid var(--color-line);
   margin-top: auto;
 }
-.post-views {
+.post-stats, .post-stats > span {
   display: inline-flex;
   align-items: center;
   gap: .35rem;
+}
+.post-stats {
+  flex-wrap: wrap;
+  gap: .25rem .9rem;
   margin-right: auto;
   color: var(--color-muted);
   font-size: .84rem;
+  font-variant-numeric: tabular-nums;
 }
+.post-stats [data-post-likes] .ui-icon { color: color-mix(in srgb, var(--journal-blossom) 65%, var(--color-text)); fill: currentColor; }
 @media (max-width: 940px) {
   .admin-moment-list { grid-template-columns: minmax(0, 1fr); }
 }
@@ -181,6 +218,7 @@ useAdminFeedback(message,error)
   .post-strip { width: 100%; aspect-ratio: 2.4; }
   .post-strip:has(img:nth-child(3)) { grid-template-rows: minmax(0, 1fr); grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .admin-moment-item footer { gap: .25rem; }
+  .post-stats { flex-basis: 100%; margin-bottom: .3rem; }
   .admin-moment-item footer :is(a, button) { padding-inline: .6rem; }
 }
 </style>

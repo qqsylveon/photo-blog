@@ -1,6 +1,7 @@
 <script setup lang="ts">
 defineProps<{name:string}>()
 const paths:Record<string,string[]>={
+  heart:['M12 20.6C10.9 20 2 14.1 2 8.7 2 3.2 8.6 1.5 12 6c3.4-4.5 10-2.8 10 2.7 0 5.4-8.9 11.3-10 11.9Z'],
   pin:['M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z','M15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z'],
   check:['m5 12 4 4L19 6'],close:['m6 6 12 12M6 18 18 6'],plus:['M12 5v14M5 12h14'],
   upload:['M12 16V3m-5 5 5-5 5 5','M4 15v5h16v-5'],image:['M3 3h18v18H3z','m3 17 6-6 5 5 3-3 4 4','M15 7h.01'],

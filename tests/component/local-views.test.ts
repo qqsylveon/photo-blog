@@ -48,7 +48,7 @@ it('remembers the browser switch and skips both view requests without changing d
   })
   const moment = mount(MomentCard, {
     props: { readable: true, author: '作者', post: { id: 'one', title: '测试', body: '今天', publishedAt: '2026-10-30T01:00:00Z',
-      updatedAt: '', topic: 'life', topicLabel: '生活', images: [], viewCount: 12 } },
+      updatedAt: '', topic: 'life', topicLabel: '生活', images: [], viewCount: 12, likeCount: 0, liked: false } },
     global: { stubs: { NotebookCardOrnament: true, UiAuthorAvatar: true, UiProgressiveImage: true } }
   })
   await vi.advanceTimersByTimeAsync(1200)
