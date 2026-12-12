@@ -133,6 +133,11 @@ test('the filmstrip reaches the next page and Back reveals the last viewed card 
   await page.locator('.gallery-card').first().click()
   const rail = page.getByRole('navigation', { name: '照片缩略图' })
   await expect(rail.getByRole('button')).toHaveCount(27, { timeout: 4000 })
+  expect(await rail.evaluate(strip => {
+    const media = strip.parentElement!.getBoundingClientRect()
+    const tray = strip.getBoundingClientRect()
+    return tray.left >= media.left && tray.right <= media.right && strip.scrollWidth > strip.clientWidth
+  })).toBe(true)
   await rail.getByRole('button').nth(25).click()
   await expect(page).toHaveURL(/photo=continuity-25/)
   await expect(rail.getByRole('button').nth(25)).toHaveAttribute('aria-current', 'true')

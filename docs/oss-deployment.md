@@ -1,22 +1,33 @@
-# OSS 接入与上线步骤
+# 从零接入 OSS、RAM、DNS 和 CDN
 
-后台上传 → ECS 上的 Sharp 处理 → 原图和展示图存入 OSS → 摄影集发布图通过 CDN 展示。
+目标是让访客通过图片域名浏览已发布的照片，同时把相机原件和草稿保留在私有空间。下面以同一阿里云账号、杭州地域、ECS 上的单实例应用为例。域名、桶名和角色名都是示例，换成自己的值。主站运行方式见 [ECS 部署手册](deployment.md)。
 
-**代码已支持；仍需在 ECS 配置、运行检查并部署。** 本地开发默认使用磁盘，不会自动访问阿里云。
+## 1. 先确定访问路径
 
-## 1. 确认云端配置
+| 谁在访问 | 路径 | 用途 |
+| --- | --- | --- |
+| 访客和管理员 | `example.com` → Nginx → 本机 3000 端口 | 网页、后台上传、动态图片和权限检查 |
+| ECS 应用 | 实例 RAM 角色 → OSS 同地域内网 | 保存、读取、删除对象 |
+| 访客看已发布摄影集 | `img.example.com` → CDN → 展示桶 | 仅分发压缩后的 WebP |
+| 站点进程 | ECS 本地 SQLite | 照片记录、分类、账号、文案和浏览数 |
 
-| 项目 | 配置 |
-| --- | --- |
-| ECS / OSS 地域 | 杭州 |
-| 展示 Bucket | `qqsylveon-photo-blog`，私有；CDN 仅回源此 Bucket |
-| 私有 Bucket | `qqsylveon-photo-blog-private`，私有，开启阻止公共访问，不绑定 CDN |
-| 图片域名 | `https://img.qqsylveon.love`，CNAME、证书和同账号 OSS 私有回源已配置 |
-| ECS 角色 | `PhotoBlogEcsRole`，在原有证书自动化权限之外追加 OSS 策略 |
+后台每次上传一张原图，服务器先处理并生成 640、1280、1920 三档 WebP，再把原件与各档展示图写入原图桶。发布摄影集时，应用把展示图复制到展示桶并回读校验。每次发布都有独立路径。上传草稿无需手动到 OSS 再传一遍，直接在 OSS 上传也不会自动建立网站记录。动态配图由网站鉴权提供，不走摄影集的公开 CDN 路径。
 
-两桶都不能使用公共读写。展示桶也应为私有，已有文件的 ACL 应继承 Bucket 或私有；已显式公共读的对象不会因为修改 Bucket ACL 自动变私有。
+## 2. 建两个私有 Bucket
 
-给 ECS 角色添加 `PhotoBlogOssAccess`，不要替换已有角色或证书策略：
+在 OSS 控制台的 Bucket 列表中创建下列桶。名称需全局唯一。ECS 和两桶选同一地域，使用标准存储。核对试用包支持的地域和冗余类型，再选本地冗余 LRS 或同城冗余 ZRS。
+
+| 用途 | 示例名称 | 应用使用的对象前缀 | 允许回源 |
+| --- | --- | --- | --- |
+| 原图桶 | `journal-originals-example` | `originals/`、`derivatives/`、`checks/` | 不接入 CDN |
+| 展示桶 | `journal-display-example` | `gallery/`、`checks/` | 只作为图片域名的源站 |
+
+两个桶都设为私有，开启阻止公共访问，文件 ACL 继承 Bucket。迁移旧桶时先配置并验证 CDN 私有回源，再收紧公开读，核查既有对象 ACL 和 Bucket Policy。不要将原图、数据库、备份或凭证放在展示桶中。开启私有回源后，知道对象路径的访客仍可能通过 CDN 读取展示桶内的对象。
+
+## 3. 授权 ECS 访问 OSS
+
+1. 进入 RAM 控制台的角色管理，创建可信实体为阿里云服务、受信服务为云服务器 ECS 的普通服务角色。示例名为 `JournalEcsRole`。已有实例角色时，在该角色追加权限，保留原有策略。
+2. 新建自定义权限策略，选择脚本编辑，将以下策略中所有示例桶名换成实际桶名。策略仅授权应用使用的对象路径，包含自检的 `checks/`。此应用不需要列举全账号的桶，也不需要 OSS 管理权限。
 
 ```json
 {
@@ -25,158 +36,104 @@
     "Effect": "Allow",
     "Action": ["oss:GetObject", "oss:PutObject", "oss:DeleteObject"],
     "Resource": [
-      "acs:oss:*:*:qqsylveon-photo-blog/*",
-      "acs:oss:*:*:qqsylveon-photo-blog-private/*"
+      "acs:oss:*:*:journal-originals-example/originals/*",
+      "acs:oss:*:*:journal-originals-example/derivatives/*",
+      "acs:oss:*:*:journal-originals-example/checks/*",
+      "acs:oss:*:*:journal-display-example/gallery/*",
+      "acs:oss:*:*:journal-display-example/checks/*"
     ]
   }]
 }
 ```
 
-网站使用 ECS IMDSv2 获取临时凭证，自动刷新，并使用 OSS V4 签名。无需在 `.env` 填 AccessKey。CDN 回源角色和 ECS 实例角色是两种独立授权。
+3. 将策略授权给角色，并确认使用了正确的默认策略版本。进入 ECS 实例列表，选中实例，在实例设置中选择「授予/收回 RAM 角色」，绑定该角色。允许实例访问元数据服务并使用 IMDSv2。应用自动获取并刷新临时凭证，环境文件无需长期 AccessKey。参见[实例 RAM 角色授权](https://help.aliyun.com/zh/ecs/user-guide/attach-an-instance-ram-role-to-an-ecs-instance)。
+4. 获取角色凭证成功只证明角色已绑定。若两个桶的 PutObject 和 DeleteObject 同时返回 403，优先确认授权对象、策略版本、桶名拼写、末尾的 `/*` 和 `checks/`，再查 Bucket Policy 的显式拒绝。不要用公开读写排障。
 
-## 2. 配置 ECS 上的项目
+## 4. 把域名指到正确的入口
 
-在 Linux 服务器安装与构建依赖；不要上传 Windows 的 `node_modules` 或 `.output` 代替 Linux 构建。Node 版本须满足项目要求（至少 22.13，建议使用受支持的较新 Node 22 版本）。
+在实际托管权威 DNS 的服务商处配置解析。若使用阿里云，在云解析 DNS 的权威域名解析列表进入根域名。先核对 NS，避免在未生效的 DNS 平台修改记录。加速区域包含中国内地时，先确认域名已完成备案。参见[添加加速域名](https://help.aliyun.com/zh/cdn/add-a-domain-name)。
 
-```bash
-npm ci --include=dev
-test -e .env || cp .env.example .env
-```
+| 主机记录 | 类型 | 记录值 |
+| --- | --- | --- |
+| `@` | A | ECS 控制台的公网 IPv4 或绑定的弹性公网 IP |
+| `www` | CNAME | `example.com`，也可以改用 A 记录指向同一公网 IP |
+| CDN 验证页给出的主机记录 | TXT | 逐字复制本次验证值，验证通过后按控制台说明处理 |
+| `img` | CNAME | 第 5 步分配的 CDN CNAME，完成回源和 HTTPS 配置后再切换 |
 
-如果 `.env` 已存在，直接编辑，不执行覆盖。保留已有数据路径，在其中设置：
+主站和 www 要同时写进 Nginx 的 server_name，并由证书覆盖。DNS 记录值中不写协议、端口或路径。检查 `img` 已有的 A、AAAA 或 CNAME 冲突。不要把图片域名解析到 ECS 或直接指向 OSS。根域名也无需为此切到 ESA。
+
+## 5. 配置图片 CDN
+
+1. 在 **CDN → 域名管理 → 添加域名** 填 `img.example.com`，业务选择图片小文件等静态加速，区域按实际访客和资源包范围选。按页面要求添加 TXT 并验证归属。
+2. 在「新增源站信息」选 **OSS 域名**，从列表选择展示桶。示例为 `journal-display-example.oss-cn-hangzhou.aliyuncs.com`。用标准外网域名，主源站、默认权重即可。配置 HTTPS 回源时端口选 443，回源 Host 使用该桶域名。应用访问 OSS 的内网地址留给 ECS 使用。
+3. 在该加速域名的「回源配置 → 阿里云 OSS 私有 Bucket 回源」完成首次授权，再开启开关并选择同账号回源。这是 CDN 读取源站的独立授权。仅给 ECS 授权无法完成这一步。参见[私有回源说明](https://help.aliyun.com/zh/cdn/user-guide/grant-alibaba-cloud-cdn-access-permissions-on-private-oss-buckets)。
+4. 在 HTTPS 配置中部署覆盖 `img.example.com` 的证书和完整证书链。主站或其他子域名的单域名证书只对其覆盖的域名有效。图片域名可用 DNS-01 验证。使用 Certbot 时，手动 TXT 验证需要自动验证钩子才能无人值守续签，还要用部署钩子将新证书同步到 CDN。只更新 ECS 上的证书文件不会更新边缘证书。
+5. 将 CDN 分配的 CNAME 填到第 4 步的 `img` 记录。用 `dig +short CNAME img.example.com` 对照目标。DNS 正确后还需验证一张真实已发布照片。
+
+## 6. 配置应用与自检
+
+先按部署手册准备持久化目录。仅修改运行服务读取的环境文件，保留数据库、媒体目录和已有站点配置。示例加入以下变量，每个键只保留一次。
 
 ```dotenv
-JOURNAL_DATA_DIR=data
-JOURNAL_MEDIA_DIR=storage
-JOURNAL_SEED=false
-JOURNAL_REPOSITORY=sqlite
 JOURNAL_MEDIA_PROVIDER=oss
 JOURNAL_OSS_REGION=oss-cn-hangzhou
-JOURNAL_OSS_PUBLIC_BUCKET=qqsylveon-photo-blog
-JOURNAL_OSS_PRIVATE_BUCKET=qqsylveon-photo-blog-private
-JOURNAL_CDN_BASE_URL=https://img.qqsylveon.love
-JOURNAL_OSS_ROLE_NAME=PhotoBlogEcsRole
+JOURNAL_OSS_PUBLIC_BUCKET=journal-display-example
+JOURNAL_OSS_PRIVATE_BUCKET=journal-originals-example
+JOURNAL_OSS_ROLE_NAME=JournalEcsRole
 JOURNAL_OSS_INTERNAL=true
+JOURNAL_CDN_BASE_URL=https://img.example.com
 ```
 
-若实际私有 Bucket 名称不同，修改相应值与 RAM 策略。相对路径基于项目工作目录；生产服务建议使用固定绝对路径。`.env` 不提交 Git。
-
-在 **ECS** 内执行：
+`PUBLIC_BUCKET` 表示展示用途，ACL 仍然为私有。角色名填角色名称，CDN 地址仅填 HTTPS 域名。以下命令在已安装开发依赖的 ECS 源码仓库执行，显式读取生产配置，避免误用源码目录的同名文件。
 
 ```bash
-npm run media:check
+node --env-file=/opt/photo-blog/.env --import tsx scripts/check-oss.ts
 ```
 
-该命令只对两个 Bucket 中随机生成的 `checks/<uuid>.txt` 执行上传、回读、匿名访问保护检查和删除，不修改现有图片。两桶都应通过。若执行中断，可能留下很小的检查文件，可在控制台按 `checks/` 前缀核对清理。不要将这个前缀用于个人文件。
+两个桶都应通过上传、回读、匿名访问返回 403 和删除测试。测试使用临时 `checks/<随机编号>.txt`，不会覆盖照片。若源码目录的 `.env` 就是待测配置，也可运行 `npm run media:check`。自检成功后新站可通过 `systemctl restart photo-blog` 加载配置。已有本地数据需要迁移时先看文末。
 
-内部 Endpoint 只适用于杭州同地域阿里云网络。开发电脑不具备 ECS 元数据身份，仅设置 `JOURNAL_OSS_INTERNAL=false` 并不会获得上传权限；本地开发保持 `JOURNAL_MEDIA_PROVIDER=local`。
+## 7. 用一张照片验收
 
-## 3. 调整 Nginx 和 CDN
-
-在网站实际使用的 Nginx `server` 内合并这些配置，保留已有域名和 HTTPS 证书：
-
-```nginx
-client_max_body_size 50m;
-
-location / {
-    proxy_pass http://127.0.0.1:3000;
-    proxy_http_version 1.1;
-    proxy_set_header Host $host;
-    proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme;
-    proxy_read_timeout 180s;
-    proxy_send_timeout 180s;
-}
-```
-
-然后检查并重载：
+- 上传草稿，后台应能预览。确认原图桶出现原件和展示图，展示桶没有该草稿的发布路径。
+- 发布后打开摄影集，从开发者工具「网络 → 图片」复制真实 WebP 地址。查看路径应为 `/gallery/照片编号/发布编号/尺寸.webp`。对同一 URL 测两次，遇到防盗链时带上允许的来源。
 
 ```bash
-sudo nginx -t && sudo systemctl reload nginx
+url='https://img.example.com/gallery/替换为真实路径/640.webp'
+curl -sS -D - -o /dev/null -e https://example.com/ "$url" | grep -Ei '^(HTTP/|cache-control:|age:|x-cache:|via:|content-type:)'
 ```
 
-网站每张最大 **40 × 1024 × 1024 字节（界面标为 40MB）**，边界值允许。保留 JPEG/PNG/WebP、静态图、5000 万像素限制；头像仍为 5MB。一次选择多张时逐张上传和处理，不会把 100 张作为一个请求。实际相机照片尺寸较大，上线时应观察内存峰值与处理时间。
+- 确认返回 200 和图片类型。用同一对象路径直接匿名访问展示桶外网域名，应返回 403。CDN 响应的 `X-Cache`、`Age` 等可辅助判断边缘命中，具体以返回头和控制台命中率为准。
+- 撤回后确认网页移除照片、展示桶对象完成清理。动态图片应再验证一次公开改为私密后匿名访问返回 404。私有原图不应出现公开下载链接。
 
-在 CDN 为 **目录 `/gallery/` 设置 60 秒缓存**，使其优先级高于现有 `/` 的长缓存规则；优先遵循源站 `Cache-Control`，不要开启忽略源站不缓存标头或用其他规则延长图片缓存。其他页面/API、后台和动态媒体不要通过该图片域名代理。可为 403/404 设置短缓存，避免首次访问的错误结果长时间残留。
+## 8. 缓存、防盗链和费用
 
-每次发布使用新的路径：
-
-```text
-gallery/<图片编号>/<本次发布编号>/1280.webp
-```
-
-撤回立即从网站列表和媒体入口隐藏，并删除 OSS 中该次发布的展示图；删除失败会在 SQLite 排队，后台每分钟重试。**CDN/浏览器已缓存副本可在源站删除后继续存在至缓存过期；若清理故障一直未恢复，旧 CDN 原链接仍可能读取源站文件。** 后台的撤回不代表已下载内容可被收回。请保证 ECS 的删除权限，并检查待清理任务。
-
-动态配图始终存私有桶，通过 `/media/` 校验当前动态权限并返回 `private, no-store`，改为私密后新的匿名请求立即返回 404。摄影集公开展示流量走 CDN；动态配图和管理员预览流量仍经过 ECS。
-
-## 4. 迁移现有照片
-
-迁移必须使用包含**同一份数据库与整个 `storage/`** 的项目数据。若照片还在 Windows 开发机，先把数据完整复制至 ECS 的持久目录；迁移命令不会替你从开发机传输文件，也不抓取远程示例图片。
-
-停止正在写入这份数据库的应用进程，然后先预览：
-
-```bash
-npm run media:migrate -- --dry-run
-```
-
-检查报告中 `planned`、`missing`、`failed` 与逐条结果。云端已迁移、删除或外部示例图片会跳过；文件缺失会单独报告，不能忽略。确认原始文件及三个尺寸展示图齐全后执行：
-
-```bash
-npm run media:migrate -- --apply
-```
-
-实际迁移会：
-
-1. 自动将一致性 SQLite 备份写入 `JOURNAL_DATA_DIR/backups/`；备份失败则不上传、不修改记录。
-2. 逐张将原图和展示图上传私有桶，并回读校验。
-3. 仅为摄影集中已发布的照片准备 CDN 展示图；动态图片不会进入展示桶。
-4. 校验完成后才更新该条存储信息，保留 ID、标题、分类、EXIF、顺序、发布时间和浏览量。
-
-本地文件不会删除。部分失败时，成功记录保留进度，失败记录保持原样；修复后重复执行可续传，已完成记录跳过。不要在网站运行或多个迁移进程同时访问数据库时迁移。
-
-需要回退时，先停止应用，保留当前 OSS 配置，预览并执行反向迁移：
-
-```bash
-npm run media:rollback -- --dry-run
-npm run media:rollback -- --apply
-```
-
-反向迁移先备份当前数据库，再从私有桶恢复所有当前原图和展示图（含上线后新增的照片），核对已有本地文件不冲突；删除并确认旧 CDN 源文件已不可读取后，才在事务中切回本地媒体记录。标题、动态、浏览量等当前数据不被旧备份覆盖；OSS 私有文件仍保留。成功后把 `.env` 的 `JOURNAL_MEDIA_PROVIDER` 改为 `local` 再启动。已有浏览器/CDN 缓存仍遵循前述过期规则。
-
-若回退中断或清理失败，保持网站停止状态，修复网络/权限后重新执行。不要直接恢复任意一次迁移前备份：续传时生成的备份可能已包含部分云端记录，而且直接恢复会丢失新增内容及旧 CDN 源文件的清理信息。备份是事故恢复材料，正常回退优先使用上述反向迁移。
-
-若磁盘写满或进程恰在写文件时中断，可能留下未写完的本地文件。工具会将其视为冲突并停止，避免覆盖个人文件；先把提示路径下的冲突文件单独备份移开，核对 OSS 私有原件仍完整后再重试。不要删除数据库或 OSS 私有文件来解决冲突。
-
-## 5. 构建、启动并验收
-
-```bash
-npm run typecheck
-npm run build
-NODE_ENV=production HOST=127.0.0.1 PORT=3000 node --env-file=.env .output/server/index.mjs
-```
-
-将该入口交给系统服务托管，设置正确工作目录、固定 Node 路径与环境变量，**只启动一个应用进程**。生产管理员 Cookie 需要 HTTPS。没有管理员时，使用 `node --env-file=.env scripts/create-admin.mjs admin` 交互创建。
-
-验收：上传一张 30 多 MB 的真实照片，查看原图仅在私有桶、三个 WebP 已生成；发布后检查前台图片域名为 `img.qqsylveon.love`；撤回后网站不可见，清理队列最终清空。发布一条带图私密动态，匿名图片请求应为 404；公开再改私密后仍应返回 404。
-
-数据库/账号/文案/浏览量仍保存在 ECS SQLite 中，OSS 只替代媒体存储。继续备份数据库，定期备份两个 Bucket；云存储模式下 `storage/` 可保留失败重试原图和未迁移文件，因此迁移与回退完成前仍需备份。
-
-排查：
-
-| 现象 | 检查 |
+| 配置 | 建议做法 |
 | --- | --- |
-| 上传直接 413 | Nginx 上限是否 50m；文件是否超过 40MB |
-| 请求结束时 502/504 | 上传/Sharp/OSS 耗时、Nginx 超时、ECS 内存及磁盘空间 |
-| OSS 检查失败 | ECS 角色是否绑定、策略是否授权两个实际 Bucket、杭州内网连接是否正常 |
-| CDN 图片 403 | 私有回源授权、Referer 白名单、证书与 Bucket/对象权限 |
-| 迁移 missing/failed | 源路径、文件是否完整、回读校验和云权限；不要删除本地媒体 |
-| 撤回清理未完成 | `media_cleanup` 表中的待删除键、OSS 删除权限和服务器网络 |
+| CDN 节点缓存 | 在「缓存配置 → 缓存过期时间」为 `/gallery/` 配目录规则，例如 30 天。若希望控制台规则生效，关闭优先遵循源站缓存策略并检查更高权重规则。[缓存规则优先级](https://help.aliyun.com/zh/cdn/user-guide/configure-the-cdn-cache-expiration-time) |
+| 浏览器缓存 | 源码给展示图写入 `public, max-age=60, must-revalidate`。如允许旧图在用户设备保留更久，可为成功的公开图片响应增加 `Cache-Control: public, max-age=2592000`，设为不允许重复以覆盖同名头。不要给后台、私密动态或错误响应设置公共长缓存。[节点 HTTP 响应头](https://help.aliyun.com/zh/cdn/user-guide/create-a-custom-http-response-header) |
+| 浏览器验证 | 首次打开新发布的照片，查响应头确认单个 max-age 值为 2592000 秒。关闭开发者工具的「停用缓存」后正常离开再进入，观察网络面板是否显示内存或磁盘缓存。强制刷新可能绕过缓存。浏览器有权提前淘汰文件。 |
+| 下架与预热 | 撤回紧急内容后，必要时按旧 URL 刷新 CDN。无法远程收回已经下载的浏览器副本。预热只提交即将热门的真实展示图 URL，按需使用，会产生回源开销。 |
+| 防盗链 | 在「访问控制 → Referer 白名单」按行填 `example.com` 与 `www.example.com`。按需允许空 Referer，关闭时验证隐私浏览器、直接打开和分享。Referer 可伪造，仍需监控流量、带宽和 HTTPS 请求数。封顶可能下线域名，告警与封顶分别配置。 |
+| 费用 | 对照账单计费项、地域、资源包生效时间和余额。CDN 下行、静态 HTTPS 请求、OSS 向 CDN 回源、OSS 请求以及 LRS/ZRS 存储可能分别计费。CDN 下行包只覆盖适用范围内的下行量，回源可按量结算。小站先看实际用量再决定是否购包。[CDN 加速 OSS 计费](https://help.aliyun.com/zh/cdn/product-overview/billing-of-oss-content-acceleration)与[OSS 资源包范围](https://help.aliyun.com/zh/oss/resource-plan-overview) |
 
-参考：[ECS 实例角色](https://help.aliyun.com/zh/ecs/user-guide/attach-an-instance-ram-role-to-an-ecs-instance)、[OSS Node.js SDK](https://help.aliyun.com/zh/oss/developer-reference/nodejs-sdk/)、[CDN 私有回源](https://help.aliyun.com/zh/cdn/user-guide/grant-alibaba-cloud-cdn-access-permissions-on-private-oss-buckets)。
+只上传草稿时，先区分账单时间和访问时间。草稿会产生对象请求和存储，测试文件、其他已发布图片、预热和缓存过期都可能产生回源。对照 CDN 日志中的具体 URL 与时间判断原因。
 
-## 代码验证记录
+## 已有数据的迁移与回退
 
-2026-11-22：161 项单元/集成/组件测试、4 项 Chrome 回归（含 32/40MB 上传与超限拒绝）、类型检查和生产构建通过；隔离生产服务的首页、摄影集、关于我以及匿名访问保护检查通过。云端网络边界使用测试存储验证；真实 ECS 凭证、OSS/CDN 配置和个人数据迁移仍须执行本文验收。
+空站跳过本节。迁移前确认环境文件中的两个本地目录使用正确的绝对路径，并备份数据库和媒体，停服后在源码目录操作。用能读写实际数据目录的账号运行，避免并行执行。以下先预览，仅在确认路径、缺失项和失败项后才执行写入命令。
 
-Nuxt 已更新到 4.6.4，修复原版本已公开的权限/缓存问题。当前生产依赖审计高危/严重为 0，仍有 8 项中等级提示，来自归档/构建链的 `minimatch` 传递依赖；公开 API 不接受文件匹配模式。后续依赖维护应保留框架安全修复并验证兼容性。
+```bash
+node --env-file=/opt/photo-blog/.env --import tsx scripts/migrate-media.ts --dry-run
+node --env-file=/opt/photo-blog/.env --import tsx scripts/migrate-media.ts --apply
+```
+
+正式迁移会先做一致性备份，逐张上传、回读、更新记录，保留本地文件与照片编号。已完成的记录可跳过。失败后修复再续传，检查目录所有权和服务用户写权限后启动。
+
+如需改回本地存储，保持 OSS 配置和停服状态，以下命令与程序版本回退相互独立。
+
+```bash
+node --env-file=/opt/photo-blog/.env --import tsx scripts/rollback-media.ts --dry-run
+node --env-file=/opt/photo-blog/.env --import tsx scripts/rollback-media.ts --apply
+```
+
+确认回退完成后才将 `JOURNAL_MEDIA_PROVIDER` 改为 `local` 并启动。若出现文件冲突或清理失败，先备份冲突文件，核对私有原件后再重试。直接覆盖旧数据库可能丢失期间新增的内容和待清理记录。日常备份仍需覆盖 SQLite、两个桶和本地失败重试目录。

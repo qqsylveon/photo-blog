@@ -8,7 +8,7 @@ export default defineNuxtConfig({
   buildDir: process.env.JOURNAL_BUILD_DIR || '.nuxt',
   devServer: { host: '127.0.0.1' },
   compatibilityDate: '2026-10-25',
-  css: ['~/assets/css/main.css', '~/assets/css/admin.css', '~/assets/css/notebook.css', '~/assets/css/workspace-ui.css'],
+  css: ['~/assets/css/main.css', '~/assets/css/admin.css', '~/assets/css/notebook.css', '~/assets/css/workspace-ui.css', '~/assets/css/journal.css'],
   devtools: { enabled: false },
   runtimeConfig: { public: { icpNumber: '' } },
   // The worker loads the decoder at runtime. Trace its entry file when packaging Nitro.

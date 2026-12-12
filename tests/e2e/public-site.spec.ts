@@ -179,7 +179,11 @@ test('opens the gallery from a closed iris below navigation while ambient motion
     await expect(page.locator('.camera-scene')).toHaveCount(0)
     await expect(page.locator('[data-ambient-background]')).toHaveAttribute('data-running', 'true')
     const header = page.locator('.site-header'), curtain = page.locator('[data-route-curtain]')
-    expect((await curtain.boundingBox())!.y).toBeGreaterThanOrEqual((await header.boundingBox())!.height)
+    expect((await curtain.boundingBox())!.y).toBeLessThanOrEqual((await header.boundingBox())!.y)
+    expect(await header.evaluate(node => {
+      const { x, y, width, height } = node.getBoundingClientRect()
+      return node.contains(document.elementFromPoint(x + width / 2, y + height / 2))
+    })).toBe(true)
     await expect(curtain).toHaveCSS('pointer-events', 'none')
     if (theme === '深色') {
       await expect(iris).toHaveAttribute('data-aperture-phase', 'covered')

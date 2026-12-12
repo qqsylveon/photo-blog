@@ -1,148 +1,136 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, shallowRef, useId, useTemplateRef } from 'vue'
+import { computed, onMounted, ref, useId, useTemplateRef, watch } from 'vue'
+import { cities, counties, locationName, provinces, selectionForCode, splitLocation } from '../../assets/regions/china-regions'
 
 const location = defineModel<string>({ required: true })
 const id = useId()
-const trigger = useTemplateRef<HTMLButtonElement>('trigger')
-const panel = useTemplateRef<HTMLDivElement>('panel')
-const provinceSelect = useTemplateRef<HTMLSelectElement>('provinceSelect')
-
+const addressInput = useTemplateRef<HTMLInputElement>('addressInput')
 const storageKey = 'photo-journal:recent-photo-regions'
 const recentLimit = 5
-const opened = ref(false)
-const failed = ref(false)
-const regions = shallowRef<typeof import('../../assets/regions/china-regions')>()
 const recentCodes = ref<string[]>([])
-const province = ref('')
-const city = ref('')
-const county = ref('')
+const selection = ref(splitLocation(location.value))
+const region = computed(() => selectionForCode(selection.value.code))
+const cityOptions = computed(() => cities(region.value.province))
+const countyOptions = computed(() => counties(region.value.city || region.value.province))
 
-const cityOptions = computed(() => regions.value?.cities(province.value) ?? [])
-const countyOptions = computed(() => regions.value?.counties(city.value || province.value) ?? [])
-const recent = computed(() => recentCodes.value.map(code => ({
-  code, name: regions.value?.locationName(code) ?? ''
-})).filter(place => place.name))
-const selectedCode = computed(() => county.value || city.value || province.value)
+const regionName = computed(() => locationName(selection.value.code))
+const compactName = computed(() => regionName.value.replaceAll(' ', ''))
+const detailLimit = computed(() => 120 - (compactName.value ? compactName.value.length + 1 : 0))
+const formatted = computed(() => {
+  const detail = selection.value.detail.trim()
+  return detail ? [compactName.value, detail].filter(Boolean).join(' ') : regionName.value
+})
 
-async function open() {
-  opened.value = true
-  failed.value = false
-  await nextTick()
-  panel.value?.focus()
+watch(location, value => {
+  // Keep the user's in-progress address separate while typing a region name.
+  if (value !== formatted.value) selection.value = splitLocation(value)
+})
 
-  try {
-    regions.value ??= await import('../../assets/regions/china-regions')
-  } catch {
-    failed.value = true
-    return
+const address = computed({
+  get: () => selection.value.detail,
+  set(value: string) {
+    selection.value.detail = value
+    location.value = formatted.value
   }
-  if (!opened.value) return
+})
 
-  const selection = regions.value.selectionFor(location.value)
-  province.value = selection.province
-  city.value = selection.city
-  county.value = selection.county
+function selectRegion(code: string) {
+  selection.value.code = code
+  location.value = formatted.value
+}
+
+function changeRegion(event: Event, parent = '') {
+  selectRegion((event.target as HTMLSelectElement).value || parent)
+}
+
+function clearLocation() {
+  selection.value = { code: '', detail: '' }
+  location.value = ''
+}
+
+onMounted(() => {
   try {
     const stored: unknown = JSON.parse(localStorage.getItem(storageKey) ?? '[]')
     if (Array.isArray(stored)) {
-      recentCodes.value = [...new Set(stored.filter((code): code is string => typeof code === 'string'))].slice(0, recentLimit)
+      const valid = stored.filter((code): code is string => typeof code === 'string' && !!locationName(code))
+      recentCodes.value = [...new Set(valid)].slice(0, recentLimit)
     }
   } catch {
     // Selection still works when browser storage is unavailable.
   }
-  await nextTick()
-  if (document.activeElement === panel.value) provinceSelect.value?.focus()
-}
+})
 
-function close() {
-  opened.value = false
-  trigger.value?.focus()
-}
-
-function change(code: string) {
-  const name = code ? regions.value?.locationName(code) : ''
-  if (name === undefined) return
-  location.value = name
-  if (code) {
-    recentCodes.value = [code, ...recent.value.filter(place => place.code !== code).map(place => place.code)].slice(0, recentLimit)
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(recentCodes.value))
-    } catch {
-      // Keep recent selections in this editor if browser storage is unavailable.
-    }
+function rememberRegion() {
+  const { code } = selection.value
+  if (!code) return
+  recentCodes.value = [code, ...recentCodes.value.filter(previous => previous !== code)].slice(0, recentLimit)
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(recentCodes.value))
+  } catch {
+    // Keep recent selections in this editor if browser storage is unavailable.
   }
-  close()
 }
+
+function reportValidity() {
+  if (formatted.value.length <= 120) return true
+  addressInput.value?.focus()
+  return false
+}
+
+defineExpose({ reportValidity, rememberRegion })
 </script>
 
 <template>
-  <div class="location-field">
-    <span :id="`${id}-label`">地点</span>
-    <button
-      ref="trigger"
-      class="location-trigger"
-      type="button"
-      :aria-labelledby="`${id}-label`"
-      :aria-describedby="`${id}-value`"
-      :aria-expanded="opened"
-      :aria-controls="`${id}-options`"
-      @click="opened ? close() : open()"
-    >
-      <span :id="`${id}-value`" class="location-value" :class="{ 'location-placeholder': !location }">
-        {{ location || '选择地点' }}
-      </span>
-      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-        <path d="m4 6 4 4 4-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
-      </svg>
-    </button>
-  </div>
-  <div
-    v-show="opened"
-    :id="`${id}-options`"
-    ref="panel"
-    class="location-options"
-    role="region"
-    aria-label="选择地点"
-    tabindex="-1"
-    @keydown.esc.stop="close"
-  >
-    <p v-if="failed" class="location-status" role="alert">地点暂未加载，刷新页面后可重试。</p>
-    <p v-else-if="!regions" class="location-status" role="status">正在加载地点…</p>
-    <div v-else class="location-selects">
+  <div class="location-field" role="group" :aria-labelledby="`${id}-label`">
+    <div class="location-heading">
+      <span :id="`${id}-label`">拍摄地点</span>
+      <button v-if="location" class="admin-quiet" type="button" @click="clearLocation">清除地点</button>
+    </div>
+    <div class="location-selects">
       <label>
         <span>省级行政区</span>
-        <select ref="provinceSelect" v-model="province" @change="city = ''; county = ''">
+        <select :value="region.province" @change="changeRegion($event)">
           <option value="">选择省份</option>
-          <option v-for="item in regions.provinces" :key="item.code" :value="item.code">{{ item.name }}</option>
+          <option v-for="item in provinces" :key="item.code" :value="item.code">{{ item.name }}</option>
         </select>
       </label>
-      <label v-if="!province || cityOptions.length">
+      <label v-if="!region.province || cityOptions.length">
         <span>市级行政区</span>
-        <select v-model="city" :disabled="!cityOptions.length" @change="county = ''">
+        <select :value="region.city" :disabled="!cityOptions.length" @change="changeRegion($event, region.province)">
           <option value="">选择地市</option>
           <option v-for="item in cityOptions" :key="item.code" :value="item.code">{{ item.name }}</option>
         </select>
       </label>
       <label>
         <span>区县</span>
-        <select v-model="county" :disabled="!countyOptions.length">
+        <select :value="region.county" :disabled="!countyOptions.length" @change="changeRegion($event, region.city || region.province)">
           <option value="">选择区县</option>
           <option v-for="item in countyOptions" :key="item.code" :value="item.code">{{ item.name }}</option>
         </select>
       </label>
     </div>
-    <div v-if="recent.length" class="location-recent">
-      <p :id="`${id}-recent`">最近使用</p>
+    <label>具体地址（选填）
+      <input
+        ref="addressInput"
+        v-model="address"
+        :maxlength="detailLimit"
+        :aria-describedby="`${id}-help`"
+        :aria-invalid="formatted.length > 120"
+        placeholder="例如：动物园"
+        autocomplete="off"
+      >
+    </label>
+    <small :id="`${id}-help`">
+      <span v-if="formatted.length > 120" class="admin-error" role="alert">地点和具体地址合计最多 120 个字符，请缩短具体地址。</span>
+      发布后，地点和具体地址将显示在照片详情中。
+    </small>
+    <div v-if="recentCodes.length" class="location-recent">
+      <small :id="`${id}-recent`">最近使用</small>
       <ul :aria-labelledby="`${id}-recent`">
-        <li v-for="place in recent" :key="place.code">
-          <button type="button" class="admin-secondary" @click="change(place.code)">{{ place.name }}</button>
+        <li v-for="code in recentCodes" :key="code">
+          <button type="button" class="admin-secondary" @click="selectRegion(code)">{{ locationName(code) }}</button>
         </li>
       </ul>
-    </div>
-    <div class="location-actions">
-      <button v-if="location" class="admin-quiet location-clear" type="button" @click="change('')">清除地点</button>
-      <button class="admin-secondary" type="button" @click="close">取消</button>
-      <button class="admin-primary" type="button" :disabled="!selectedCode || failed" @click="change(selectedCode)">使用地点</button>
     </div>
   </div>
 </template>
@@ -150,122 +138,55 @@ function change(code: string) {
 <style scoped>
 .location-field {
   display: grid;
-  align-content: start;
-  gap: 8px;
+  container-type: inline-size;
   min-width: 0;
-  font-size: 15px;
+  gap: .75rem;
+  border-block: 1px solid var(--color-line);
+  padding-block: .8rem 1rem;
 }
-
-.location-trigger {
+.location-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  min-height: var(--photo-picker-height, 52px);
-  min-width: 0;
-  padding: 12px 14px;
-  border: 1px solid color-mix(in srgb, var(--color-muted) 25%, transparent);
-  border-radius: 11px;
-  background: var(--color-surface);
-  color: var(--color-text);
-  font: inherit;
-  font-size: 16px;
-  text-align: start;
-  cursor: pointer;
+  min-height: 2rem;
+  font-size: .95rem;
+  font-weight: 600;
 }
-
-.location-trigger:disabled {
-  cursor: default;
-  opacity: .55;
-}
-
-.location-trigger svg {
-  flex: none;
+.location-heading .admin-quiet {
+  min-height: 2rem;
+  padding: .2rem .5rem;
   color: var(--color-muted);
+  font-size: .85rem;
+  font-weight: 400;
 }
-
-.location-trigger[aria-expanded="true"] {
-  border-color: var(--color-accent);
-}
-
-.location-trigger[aria-expanded="true"] svg {
-  transform: rotate(180deg);
-}
-
-.location-value {
-  overflow-wrap: anywhere;
-  line-height: 1.35;
-  white-space: pre-wrap;
-}
-
-.location-placeholder,
-.location-status,
-.location-recent > p {
-  color: var(--color-muted);
-}
-
-.location-options {
-  grid-column: 1 / -1;
-  display: grid;
-  gap: 14px;
-  padding: clamp(12px, 2.4vw, 18px);
-  border: 1px solid var(--color-line);
-  border-radius: 14px;
-  background: var(--color-elevated);
-}
-
-.location-options:focus {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
-}
-
+.location-heading .admin-quiet:hover { color: var(--color-accent); }
 .location-selects {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: .65rem;
 }
-
-.location-selects label,
-.location-selects select {
-  min-width: 0;
-}
-
-.location-selects select:disabled {
-  opacity: .55;
-}
-
-.location-status,
-.location-recent > p {
-  margin: 0;
-  font-size: 14px;
-}
-
-.location-recent ul,
-.location-actions {
+.location-field label, .location-selects select, .location-field input { min-width: 0; }
+.location-field > small { margin-top: -.35rem; }
+.location-field .admin-error { display: block; }
+.location-recent ul {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.location-recent ul {
-  margin: 8px 0 0;
-  padding: 0;
+  gap: .5rem;
   list-style: none;
+  margin: .4rem 0 0;
+  padding: 0;
 }
-
+.location-recent li { max-width: 100%; }
 .location-recent .admin-secondary {
-  padding: 6px 10px;
-  min-height: 36px;
-  font-size: 14px;
+  min-height: 2.25rem;
+  padding: .35rem .7rem;
+  font-size: .86rem;
   text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  background: color-mix(in srgb, var(--journal-honey, #e6af60) 10%, var(--color-surface));
 }
-
-.location-actions {
-  justify-content: end;
-}
-
-.location-clear {
-  margin-inline-end: auto;
+@container (max-width: 25.3rem) {
+  .location-selects label:first-child:nth-last-child(3) { grid-column: 1 / -1; }
 }
 </style>

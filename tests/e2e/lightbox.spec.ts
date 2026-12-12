@@ -29,8 +29,11 @@ test('wheel zoom, double-click and bounded dragging reset on photo changes', asy
   await photo.hover()
   await page.mouse.wheel(0, -100)
   await expect.poll(scale, { timeout: 3000 }).toBeGreaterThan(1.02)
-  await page.mouse.wheel(0, -1400)
-  await expect.poll(scale).toBeCloseTo(1.5, 2)
+  // Chromium reports wheel deltas in CSS pixels under device emulation.
+  const dpr = await page.evaluate(() => devicePixelRatio)
+  await page.mouse.wheel(0, -1000 * dpr)
+  await expect.poll(scale).toBeCloseTo(2, 2)
+  await expect(page.locator('.photo-zoom-status')).toContainText('200%')
   const enlarged = (await photo.boundingBox())!
   const x = original.x + original.width / 2, y = original.y + original.height / 2
   await page.mouse.move(x, y)
@@ -42,7 +45,7 @@ test('wheel zoom, double-click and bounded dragging reset on photo changes', asy
   await expect.poll(scale).toBeCloseTo(1, 2)
   await page.mouse.dblclick(x, y)
   await expect.poll(scale).toBeCloseTo(1.5, 2)
-  await page.mouse.wheel(0, 1200)
+  await page.mouse.wheel(0, 1000 * dpr)
   await expect.poll(scale).toBeCloseTo(1, 2)
   await page.mouse.dblclick(x, y)
   await page.keyboard.press('ArrowRight')

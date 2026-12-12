@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import {beforeEach,expect,it,vi} from 'vitest'
 import {createAmbientRenderer} from '../../app/utils/ambient-renderer'
-const scenes=vi.hoisted(()=>({pond:{resize:vi.fn(),reset:vi.fn(),interact:vi.fn(),draw:vi.fn()},night:{draw:vi.fn()}}))
+const scenes=vi.hoisted(()=>({pond:{resize:vi.fn(),reset:vi.fn(),interact:vi.fn(),draw:vi.fn()},night:{draw:vi.fn(),reset:vi.fn(),interact:vi.fn(()=>true)}}))
 vi.mock('../../app/utils/ambient-pond',()=>({createPondScene:()=>scenes.pond}))
 vi.mock('../../app/utils/ambient-night',()=>({createNightScene:()=>scenes.night}))
 beforeEach(()=>vi.clearAllMocks())
@@ -24,4 +24,25 @@ it('restarts scene arrival on resume or an actual theme change, not routine sync
   expect(scenes.night.draw).toHaveBeenLastCalledWith(1000,1440,900,0)
   scene.clear();scene.draw(5000)
   expect(scenes.night.draw).toHaveBeenLastCalledWith(5000,1440,900,0)
+})
+
+it('routes in-bounds pointer samples and clicks to the night sky and resets it on suspend and theme change',()=>{
+  const scene=createAmbientRenderer({getContext:()=>({clearRect:vi.fn(),setTransform:vi.fn()}),getBoundingClientRect:()=>({width:640,height:480,left:20,top:15})} as unknown as HTMLCanvasElement)
+  scene.setTheme('night')
+  scenes.night.reset.mockClear()
+  expect(scene.interact(50,60,100)).toBe(true)
+  expect(scene.interact(10,60,105)).toBe(false)
+  expect(scene.interact(10,60,110,true)).toBe(false)
+  expect(scene.interact(50,60,NaN)).toBe(false)
+  expect(scene.interact(50,60,120,true)).toBe(true)
+  expect(scenes.night.interact.mock.calls).toEqual([[30,45,100,false],[30,45,120,true]])
+  expect(scenes.pond.interact).not.toHaveBeenCalled()
+  scene.setTheme('night')
+  expect(scenes.night.reset).not.toHaveBeenCalled()
+  scene.clear()
+  expect(scenes.night.reset).toHaveBeenCalledOnce()
+  scene.setTheme('pond')
+  expect(scenes.night.reset).toHaveBeenCalledTimes(2)
+  scene.interact(50,60,200)
+  expect(scenes.pond.interact).toHaveBeenCalledExactlyOnceWith(30,45,200,false)
 })

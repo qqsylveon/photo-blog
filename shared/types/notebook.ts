@@ -1,6 +1,7 @@
 import type { PublicImage } from '../../app/types/content'
 import type { PostDocument } from '../post-document'
-export type AboutRideVariant = 'pelican' | 'cyclist'
+export const aboutRideVariants = ['pelican-fast', 'pelican', 'cyclist'] as const
+export type AboutRideVariant = typeof aboutRideVariants[number]
 export type SiteCopy = {
   homeQuote: string; homeQuoteSize: number; homeLinkLabel: string; aboutTitle: string; aboutStatement: string
   aboutBody: string; authorName: string; authorTagline: string; authorAvatar: string

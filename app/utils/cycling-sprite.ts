@@ -85,9 +85,10 @@ export function createCyclingSprite(svg: SVGSVGElement, variant: AboutRideVarian
   const farRider = svg.querySelector('.rider--far')!
   svg.insertBefore(crank, farRider)
   crank.innerHTML = '<circle cx="232" cy="176" r="12" stroke-width="5"/><path class="crank-arms" stroke-width="5"/><path class="pedal-near" stroke="#334038" stroke-width="4"/><path class="pedal-far" stroke="#334038" stroke-width="4"/>'
-  if (variant === 'pelican') attachPelican(svg, farRider)
+  const isPelican = variant !== 'cyclist'
+  if (isPelican) attachPelican(svg, farRider)
 
-  const makeLeg = variant === 'pelican' ? pelicanLeg : cyclistLeg
+  const makeLeg = isPelican ? pelicanLeg : cyclistLeg
   const legs = (['near', 'far'] as const).map(side => ({
     side,
     draw: makeLeg(svg.querySelector(`.rider-upper--${side}`)!, side),

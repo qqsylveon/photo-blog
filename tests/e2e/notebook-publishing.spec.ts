@@ -1,9 +1,35 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Locator } from '@playwright/test'
 import sharp from 'sharp'
 import { createWorkspaceLogin } from './helpers/workspace-login'
 
 const login = createWorkspaceLogin()
 test.use({actionTimeout:15000})
+
+const wrappingText = '路过巷口时，雨刚刚停。沿着河岸一直往前走，看见晚霞映在湿漉漉的青石板上。'.repeat(4)
+
+// Compare actual line starts, even when a narrow editor scales the finished preview.
+async function readLayout(body: Locator) {
+  return body.evaluate(async (element, sample) => {
+    await document.fonts.ready
+    const style = getComputedStyle(element)
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+    let node = walker.nextNode()
+    while (node && !node.textContent?.includes(sample)) node = walker.nextNode()
+    if (!node) throw new Error('Missing wrapping sample')
+    const start = node.textContent!.indexOf(sample)
+    const lineStarts = []
+    const range = document.createRange()
+    let previous = -Infinity
+    for (let i = 0; i < sample.length; i++) {
+      range.setStart(node, start + i)
+      range.setEnd(node, start + i + 1)
+      const top = range.getBoundingClientRect().top
+      if (top - previous > 5) lineStarts.push(i)
+      previous = top
+    }
+    return { width: style.width, font: style.fontFamily, size: style.fontSize, lineHeight: style.lineHeight, lineStarts }
+  }, wrappingText)
+}
 
 test('keeps emoji and formatting in preview, a reopened draft and the public feed', async ({ page }) => {
   await login(page)
@@ -18,10 +44,17 @@ test('keeps emoji and formatting in preview, a reopened draft and the public fee
   await field.press('Enter')
   await button('表情').click()
   await button('插入骑行').click()
-  await page.keyboard.insertText(' 🌸 🚲 📷')
+  for (const name of ['黑脸', '苦笑', '笑哭', '苦涩']) {
+    await button('表情').click()
+    await button('插入' + name).click()
+  }
+  const mobile = '🌸 🚲 📷 👩🏽‍💻 👨‍👩‍👧‍👦 ❤️‍🔥 🏳️‍🌈 🇨🇳 1️⃣'
+  await page.keyboard.insertText(' ' + mobile)
   await button('引用').click()
-  const emoji = '🚴🏻‍♂️ 🌸 🚲 📷'
+  const emoji = '🚴🏻‍♂️🌚😅😂🥲 ' + mobile
   await expect(field.locator('blockquote')).toContainText(emoji)
+  await field.press('Shift+Enter')
+  await page.keyboard.insertText(wrappingText)
   await button('预览').click()
   const preview = page.locator('.rich-editor__preview')
   await expect(preview.locator('strong').first()).toHaveText('花开了')
@@ -44,8 +77,77 @@ test('keeps emoji and formatting in preview, a reopened draft and the public fee
     const body = page.locator(`[data-post-id="${id}"] .moment-body`)
     await expect(body.locator('strong').first()).toHaveText('花开了')
     await expect(body.locator('blockquote')).toContainText(emoji)
+    await expect(body.locator('blockquote br')).toHaveCount(1)
+
+    const admin = await page.context().newPage()
+    await admin.goto('/admin/posts/' + id)
+    await expect(admin.getByRole('textbox', { name: '正文', exact: true })).toContainText(wrappingText)
+    await admin.getByRole('button', { name: '预览', exact: true }).click()
+    const draft = admin.locator('.rich-editor__preview .moment-body')
+    for (const width of [375, 720, 800, 960, 1280, 1600]) {
+      const size = { width, height: 880 }
+      await Promise.all([page.setViewportSize(size), admin.setViewportSize(size)])
+      const published = await readLayout(body)
+      expect(published.lineStarts.length).toBeGreaterThan(1)
+      await expect.poll(() => readLayout(draft), { message: `正文换行 @ ${width}px` }).toEqual(published)
+      expect(await draft.evaluate(node => {
+        const frame = node.closest('.rich-editor__preview')!.getBoundingClientRect()
+        const text = node.getBoundingClientRect()
+        return text.left >= frame.left - 1 && text.right <= frame.right + 1
+          && document.documentElement.scrollWidth <= innerWidth
+      })).toBe(true)
+    }
+    await admin.close()
   } finally {
     await page.request.delete('/api/admin/posts/' + id)
+  }
+})
+
+test('matches public rich-text line starts in draft and published admin cards', async ({ page, browser }) => {
+  await login(page)
+  const bodyDoc = { type: 'doc', content: [{ type: 'blockquote', content: [{ type: 'paragraph', content: [
+    { type: 'text', text: '晚霞 🌇', marks: [{ type: 'bold' }] },
+    { type: 'hardBreak' },
+    { type: 'text', text: wrappingText },
+  ] }] }] }
+  const data = { title: '', body: '', bodyDoc, topic: 'life', imageIds: [], visibility: 'public' }
+  const ids: string[] = []
+  const visitor = await browser.newContext()
+  const publicPage = await visitor.newPage()
+  try {
+    for (const status of ['draft', 'published']) {
+      const response = await page.request.post('/api/admin/posts', { data: { ...data, status } })
+      expect(response.ok(), await response.text()).toBe(true)
+      ids.push((await response.json()).id)
+    }
+    const [draftId, publishedId] = ids
+    await Promise.all([page.goto('/admin/posts'), publicPage.goto('/about')])
+    const draft = page.locator(`[data-post-id="${draftId}"]`)
+    const published = page.locator(`[data-post-id="${publishedId}"]`)
+    const publicBody = publicPage.locator(`[data-post-id="${publishedId}"] .moment-body`)
+    await expect(draft).toHaveAttribute('data-audience', 'draft')
+    await expect(draft.locator('blockquote strong')).toHaveText('晚霞 🌇')
+    await expect(draft.locator('blockquote br')).toHaveCount(1)
+    expect((await visitor.request.get(`/api/public/posts/${draftId}`)).status()).toBe(404)
+    for (const width of [375, 800, 1280, 1600]) {
+      const viewport = { width, height: 880 }
+      await Promise.all([page.setViewportSize(viewport), publicPage.setViewportSize(viewport)])
+      const publicLayout = await readLayout(publicBody)
+      expect(publicLayout.lineStarts.length).toBeGreaterThan(1)
+      for (const card of [draft, published]) {
+        const body = card.locator('.moment-body')
+        await expect.poll(() => readLayout(body), { message: `卡片正文换行 @ ${width}px` }).toEqual(publicLayout)
+        expect(await body.evaluate(node => {
+          const card = node.closest('article')!.getBoundingClientRect()
+          const text = node.getBoundingClientRect()
+          return text.left >= card.left && text.right <= card.right && text.bottom <= card.bottom
+            && document.documentElement.scrollWidth <= innerWidth
+        })).toBe(true)
+      }
+    }
+  } finally {
+    await visitor.close()
+    for (const id of ids) await page.request.delete(`/api/admin/posts/${id}`)
   }
 })
 

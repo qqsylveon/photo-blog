@@ -4,10 +4,11 @@ import artwork from '~/assets/artwork/cyclist.svg?raw'
 import { cyclingFrame } from '~/utils/cycling-geometry'
 import { createCyclingSprite } from '~/utils/cycling-sprite'
 import { aboutRideDurationMs } from '~/utils/route-motion-timing'
+import { defaultSiteCopy } from '#shared/notebook'
 import type { AboutRideVariant } from '#shared/types/notebook'
 
-const props = withDefaults(defineProps<{ snapshot: { html: string; scrollY: number }; running: boolean; variant?: AboutRideVariant }>(), { variant: 'pelican' })
-const variant = props.variant
+const props = defineProps<{ snapshot: { html: string; scrollY: number }; running: boolean; variant?: AboutRideVariant }>()
+const variant = props.variant ?? defaultSiteCopy.aboutRideVariant
 const duration = aboutRideDurationMs(variant)
 const root = ref<HTMLElement | null>(null), source = ref<HTMLElement | null>(null), surface = ref<HTMLElement | null>(null), bike = ref<HTMLElement | null>(null), ambient = ref<HTMLCanvasElement | null>(null), primer = ref<HTMLElement | null>(null)
 let raf = 0, start = 0
@@ -139,6 +140,10 @@ onBeforeUnmount(() => { cancelAnimationFrame(raf); cleanup() })
 .cycling-source-content { position:relative; width:100%; transform-origin:top left; }
 .cycling-source-content * { animation:none!important; transition:none!important; }
 .cycling-source-content .site-header { visibility:hidden; }
+.cycling-source-content [data-home-handoff] .gallery-invitation {
+  animation:cycling-quote-handoff .34s ease-out both !important;
+}
+@keyframes cycling-quote-handoff { to { opacity:0; } }
 .cycling-rider { position:absolute; top:50%; left:0; width:clamp(290px,30vw,440px); aspect-ratio:2; color:#111916; transform:translate3d(120vw,-55%,0); will-change:transform; }
 .cycling-rider svg { width:100%; height:100%; overflow:visible; display:block; }
 .cycling-rider .wheel { transform-box:view-box; }

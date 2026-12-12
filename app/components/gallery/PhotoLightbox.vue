@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import JournalDoodle from '~/components/ui/JournalDoodle.vue'
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch, type PropType } from 'vue'
 
 import type { PhotoContext } from '~/types/content'
 import { pageScrollLockKey } from '~/utils/page-scroll-lock'
+import { excludeLocalViews } from '~/utils/view-preference'
+import Icon from '../ui/Icon.vue'
 import ExifPanel from './ExifPanel.vue'
 import PhotoFilmstrip from './PhotoFilmstrip.vue'
 import PhotoViewport from './PhotoViewport.vue'
@@ -16,6 +19,7 @@ const emit = defineEmits<{ close: []; navigate: [photoId: string] }>()
 const setPageScrollLocked = inject(pageScrollLockKey, () => {})
 
 const dialog = ref<HTMLElement | null>(null)
+const details = ref<HTMLElement | null>(null)
 const closeButton = ref<HTMLButtonElement | null>(null)
 const displayedViews = ref(0)
 let countedPhoto: string | null = null
@@ -27,7 +31,7 @@ async function recordVisiblePhoto(event?: Event) {
   const image = event?.target instanceof HTMLImageElement ? event.target : dialog.value?.querySelector('figure img') as HTMLImageElement | undefined
   const id = props.context?.photo.id
   if (!props.open || !id || !image || !image.complete || !image.naturalWidth || document.visibilityState === 'hidden' || countedPhoto === id || typeof $fetch === 'undefined') return
-  if (image.dataset.lightboxPhotoId !== id) return
+  if (image.dataset.lightboxPhotoId !== id || excludeLocalViews()) return
   countedPhoto = id
   try { const result = await $fetch<{ total: number }>(`/api/public/photos/${id}/view`, { method: 'POST' }); if (props.context?.photo.id === id) displayedViews.value = result.total } catch { /* Viewing is independent of the optional counter. */ }
 }
@@ -38,6 +42,13 @@ let previousTop = ''
 let previousWidth = ''
 let previousScrollY: number | null = null
 let stopOpenWatch: (() => void) | undefined
+
+const orientation = computed(() => {
+  const image = props.context?.photo.image
+  if (!image) return ''
+  if (image.width === image.height) return '方形'
+  return image.width > image.height ? '横幅' : '竖幅'
+})
 
 const previousId = computed(() => {
   if (!props.context?.siblings.length) return null
@@ -156,6 +167,8 @@ watch(() => props.context?.photo.id, async () => {
   countedPhoto = null
   if (props.context) lastId = props.context.photo.id
   await nextTick()
+  if (details.value) details.value.scrollTop = 0
+  if (dialog.value) dialog.value.scrollTop = 0
   void recordVisiblePhoto()
 }, { immediate: true })
 
@@ -177,9 +190,12 @@ onBeforeUnmount(() => {
       aria-label="照片详情"
       :data-active-photo-id="context.photo.id"
     >
-      <button ref="closeButton" class="photo-lightbox__close" type="button" data-action="close" @click="emit('close')">
-        关闭 <span aria-hidden="true">×</span>
-      </button>
+      <header class="photo-lightbox__bar">
+        <p class="eyebrow"><JournalDoodle kind="camera" />{{ String(context.index + 1).padStart(2, '0') }} / {{ String(context.siblings.length).padStart(2, '0') }}</p>
+        <button ref="closeButton" class="photo-lightbox__close" type="button" data-action="close" @click="emit('close')">
+          关闭 <span><Icon name="close" /></span>
+        </button>
+      </header>
 
       <div class="photo-lightbox__media">
         <div class="photo-lightbox__stage">
@@ -193,14 +209,26 @@ onBeforeUnmount(() => {
         <PhotoFilmstrip :photos="context.siblings" :index="context.index" @select="navigate" />
       </div>
 
-      <aside class="photo-lightbox__details">
-        <div>
-          <p class="eyebrow">{{ String(context.index + 1).padStart(2, '0') }} / {{ String(context.siblings.length).padStart(2, '0') }}</p>
+      <aside ref="details" class="photo-lightbox__details">
+        <div class="photo-lightbox__story">
           <h2>{{ context.photo.title || context.photo.image.alt || '照片' }}</h2>
+          <div v-if="context.photo.location || context.photo.categories.length" class="photo-lightbox__tags">
+            <span v-if="context.photo.location"><Icon name="pin" />{{ context.photo.location }}</span>
+            <span v-for="category in context.photo.categories" :key="category.slug"># {{ category.name }}</span>
+          </div>
           <p v-if="context.photo.note" class="photo-lightbox__note">{{ context.photo.note }}</p>
         </div>
-        <ExifPanel :exif="context.photo.exif" />
-        <p class="photo-lightbox__views">{{ displayedViews }} 次查看</p>
+        <section class="photo-lightbox__facts" aria-label="照片档案">
+          <h3><Icon name="aperture" />照片档案</h3>
+          <ExifPanel :exif="context.photo.exif" />
+          <div class="photo-lightbox__dimensions">
+            <span v-if="!context.photo.exif.capturedAt && context.photo.capturedOn">
+              <Icon name="calendar" />{{ context.photo.capturedOn }}
+            </span>
+            <span><Icon name="image" />{{ orientation }} · {{ context.photo.image.width }} × {{ context.photo.image.height }} px</span>
+          </div>
+        </section>
+        <p class="photo-lightbox__views"><Icon name="eye" />{{ displayedViews }} 次查看<JournalDoodle kind="tulips" /></p>
       </aside>
     </div>
   </Teleport>

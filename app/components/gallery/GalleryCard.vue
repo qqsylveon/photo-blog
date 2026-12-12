@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 
 import type { GalleryPhoto } from '~/types/content'
-import { gridSrcset } from '~/utils/gallery'
+import { cameraLabel, gridSrcset } from '~/utils/gallery'
 import ProgressiveImage from '../ui/ProgressiveImage.vue'
 
 const props = withDefaults(defineProps<{ photo: GalleryPhoto; interactive?: boolean }>(), {
@@ -34,7 +34,7 @@ const cardSrcset = computed(() => gridSrcset(props.photo.image.srcset))
     />
     <span class="gallery-card__caption">
       <span>{{ photo.title || photo.image.alt }}</span>
-      <span>{{ photo.viewCount }} 次查看<span v-if="photo.exif.camera"> · {{ photo.exif.camera }}</span></span>
+      <span>{{ photo.viewCount }} 次查看<span v-if="photo.exif.camera"> · {{ cameraLabel(photo.exif.camera) }}</span></span>
     </span>
   </button>
 </template>

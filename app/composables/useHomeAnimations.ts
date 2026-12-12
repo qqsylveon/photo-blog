@@ -1,10 +1,40 @@
 import { onMounted, onScopeDispose, type Ref } from 'vue'
+import { onBeforeRouteLeave, useRouter, type RouteLocationNormalized } from 'vue-router'
+import type { gsap as Gsap } from 'gsap'
 import { createHomeEntry } from '../utils/home-entry'
 
 export const useHomeAnimations = (root: Ref<HTMLElement | null>): void => {
   let disposed = false
   let entry: ReturnType<typeof createHomeEntry> | undefined
   let cleanup: (() => void) | undefined
+  let invitation: ReturnType<typeof Gsap.timeline> | undefined
+  let handoff: RouteLocationNormalized | undefined
+  let resume = false
+  const router = useRouter()
+
+  function pauseForHandoff() {
+    if (!invitation || invitation.progress() === 1) return
+    resume = !invitation.paused()
+    invitation.pause()
+    invitation.scrollTrigger?.disable(false, true)
+    root.value?.setAttribute('data-home-handoff', '')
+  }
+
+  function resumeOnFailure(to: RouteLocationNormalized) {
+    if (!handoff || (handoff !== to && to.path !== '/')) return
+    handoff = undefined
+    root.value?.removeAttribute('data-home-handoff')
+    invitation?.scrollTrigger?.enable(false, false)
+    if (resume) invitation?.resume()
+    resume = false
+  }
+
+  onBeforeRouteLeave(to => {
+    if (!handoff) pauseForHandoff()
+    handoff = to
+  })
+  const removeAfter = router.afterEach((to, _from, failure) => { if (failure) resumeOnFailure(to) })
+  const removeError = router.onError((_error, to) => resumeOnFailure(to))
 
   onMounted(async () => {
     const element = root.value
@@ -30,7 +60,7 @@ export const useHomeAnimations = (root: Ref<HTMLElement | null>): void => {
       const context = gsap.context(() => {
         const galleryInvitation = root.value?.querySelector<HTMLElement>('[data-home-motion="gallery-invitation"]')
         if (galleryInvitation) {
-          gsap.timeline({
+          invitation = gsap.timeline({
             defaults: { ease: 'power3.out', immediateRender: true, lazy: false },
             scrollTrigger: {
               trigger: galleryInvitation,
@@ -45,6 +75,7 @@ export const useHomeAnimations = (root: Ref<HTMLElement | null>): void => {
       }, root.value)
 
       cleanup = () => context.revert()
+      if (handoff) pauseForHandoff()
       entry.animate()
     } catch {
       cleanup?.()
@@ -54,6 +85,8 @@ export const useHomeAnimations = (root: Ref<HTMLElement | null>): void => {
 
   onScopeDispose(() => {
     disposed = true
+    removeAfter()
+    removeError()
     cleanup?.()
     entry?.dispose()
   })

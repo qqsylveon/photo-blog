@@ -27,9 +27,9 @@ describe('responsive cyclist exit and connected pedaling', () => {
 })
 
 describe('pelican pedal geometry', () => {
-  it('finishes the shorter ride at the same crank phase as the cyclist', () => {
-    expect(cyclingFrame(900, 350, 1699, 1700).finished).toBe(false)
-    const pelican = cyclingFrame(900, 350, 1700, 1700)
+  it.each([1300, 1700])('finishes the %i ms ride at the same crank phase as the cyclist', duration => {
+    expect(cyclingFrame(900, 350, duration - 1, duration).finished).toBe(false)
+    const pelican = cyclingFrame(900, 350, duration, duration)
     const cyclist = cyclingFrame(900, 350, 2200)
     expect(pelican.finished).toBe(true)
     expect(pelican.x + 350).toBeLessThan(0)

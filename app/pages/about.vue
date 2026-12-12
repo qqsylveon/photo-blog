@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import JournalDoodle from '~/components/ui/JournalDoodle.vue'
+import NotebookCats from '~/components/notebook/NotebookCats.vue'
 import type { PostImage, PostPage, PublicPost } from '../../shared/types/notebook'
 definePageMeta({ keepalive: true, scrollToTop: false })
 const galleryLink = inject('galleryLink', '/gallery')
@@ -30,12 +32,16 @@ useSeoMeta({
 <template>
   <article class="about-page about-page--feed">
     <header class="about-page__header">
-      <h1>{{ copy.aboutTitle }}</h1>
+      <h1>{{ copy.aboutTitle }}<JournalDoodle kind="bike" /></h1>
       <p class="about-page__statement">{{ copy.aboutStatement }}</p>
     </header>
     <div class="about-notebook-layout">
       <aside class="about-profile" data-native-scroll><div class="about-profile__identity"><UiAuthorAvatar class="profile-avatar" :name="copy.authorName" :src="copy.authorAvatar"/><div><h2>{{ copy.authorName }}</h2><p>{{ copy.authorTagline }}</p></div></div><div class="about-page__body"><p v-for="(paragraph, index) in paragraphs" :key="index">{{ paragraph }}</p></div></aside>
-      <section class="moments-feed" aria-labelledby="moments-title"><header class="moments-feed__heading"><div><h2 id="moments-title">近况与记录</h2><p>照片之外，也有一些想留下的话。</p></div><span class="moments-feed__dot" aria-hidden="true"></span></header>
+      <section class="moments-feed" aria-labelledby="moments-title">
+        <header class="moments-feed__heading">
+          <div><h2 id="moments-title">近况与记录</h2><p>照片之外，也有一些想留下的话。</p></div>
+          <NotebookCats />
+        </header>
         <div ref="feedScroller" class="moments-feed__list" data-native-scroll role="region" aria-label="动态列表" tabindex="0">
           <UiSkeleton v-if="feedPending&&!feed.items.length" variant="feed" label="正在加载动态"/>
           <UiEmptyState v-else-if="loadError" art="error" title="动态暂时没有加载出来。" description="稍等一下，或重新加载试试。"><button class="admin-secondary" @click="refresh()">重新加载</button></UiEmptyState>

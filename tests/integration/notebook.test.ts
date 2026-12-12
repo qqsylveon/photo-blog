@@ -49,13 +49,15 @@ describe('notebook copy and independent posts', () => {
     }
     expect(store.getCopy().homeQuoteSize).toBe(115)
   })
-  it('defaults older site settings to the pelican and persists switching back to the cyclist', () => {
+  it('defaults missing ride settings to 1.3 seconds and preserves each saved choice', () => {
     const store = setup()
     store.db.prepare('INSERT INTO site_copy VALUES(1,?)').run(JSON.stringify({ aboutTitle: '我的介绍' }))
 
-    expect(store.getCopy().aboutRideVariant).toBe('pelican')
-    store.saveCopy({ aboutRideVariant: 'cyclist' })
-    expect(new NotebookStore(store.db).getCopy()).toMatchObject({ aboutTitle: '我的介绍', aboutRideVariant: 'cyclist' })
+    expect(store.getCopy().aboutRideVariant).toBe('pelican-fast')
+    for (const aboutRideVariant of ['pelican', 'cyclist', 'pelican-fast']) {
+      store.saveCopy({ aboutRideVariant })
+      expect(new NotebookStore(store.db).getCopy()).toMatchObject({ aboutTitle: '我的介绍', aboutRideVariant })
+    }
     expect(() => store.saveCopy({ aboutRideVariant: 'unknown' })).toThrow()
   })
   it('exposes only published public posts and projects no private fields or original keys', () => {

@@ -34,6 +34,18 @@ describe('photo lightbox', () => {
     expect(wrapper.text()).toContain('拍摄时间')
     expect(wrapper.text()).not.toContain('GPS')
     expect(wrapper.text()).not.toContain('SECRET')
+    expect(wrapper.findAll('dt svg[aria-hidden="true"]')).toHaveLength(7)
+  })
+
+  it('collapses duplicate camera makes only at the start of the displayed name', async () => {
+    const exif = { camera: 'Canon Canon EOS R7' }
+    const wrapper = mount(ExifPanel, { props: { exif } })
+    expect(wrapper.get('dd').text()).toBe('Canon EOS R7')
+    expect(exif.camera).toBe('Canon Canon EOS R7')
+    await wrapper.setProps({ exif: { camera: 'SONY ILCE-7M4' } })
+    expect(wrapper.get('dd').text()).toBe('SONY ILCE-7M4')
+    await wrapper.setProps({ exif: {} })
+    expect(wrapper.find('dl').exists()).toBe(false)
   })
 
   it('formats fractional focal lengths and apertures without EXIF float artifacts', () => {

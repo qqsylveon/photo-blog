@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { ref } from 'vue'
 import { onPageActive } from '../../utils/active-page'
 import type { Category } from '~/types/content'
 import CategoryLabel from '../ui/CategoryLabel.vue'
+import LiquidIndicator from '../ui/LiquidIndicator.vue'
 
-const props = defineProps<{
+defineProps<{
   categories: Category[]
   activeCategory?: string
 }>()
@@ -43,13 +44,6 @@ onPageActive(() => {
     positionObserver?.disconnect()
   }
 })
-
-watch(() => props.activeCategory, () => {
-  if (!docked.value || !origin.value) return
-  // Return to the first matching photo while keeping the category controls in reach.
-  const top = window.scrollY + origin.value.getBoundingClientRect().bottom - stickyTop
-  window.scrollTo({ top, behavior: 'instant' })
-})
 </script>
 
 <template>
@@ -57,6 +51,7 @@ watch(() => props.activeCategory, () => {
   <div ref="dock" class="gallery-category-dock" :data-docked="docked">
     <div class="gallery-category-panel">
       <nav class="category-filter" aria-label="摄影集分类" data-lenis-prevent-horizontal>
+        <LiquidIndicator :index="activeCategory ? categories.findIndex(category => category.slug === activeCategory) + 1 : 0" />
         <NuxtLink
           data-category="all"
           :to="{ path: '/gallery' }"

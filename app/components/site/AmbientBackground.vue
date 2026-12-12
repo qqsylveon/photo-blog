@@ -42,11 +42,29 @@ onMounted(() => {
     if (running.value) renderer.draw(performance.now())
     sync()
   }
-  const pointer = (event: PointerEvent) => { if (running.value && scene.value === 'pond') renderer.interact(event.clientX, event.clientY, performance.now(), event.type === 'pointerdown') }
+  const pointer = (event: PointerEvent) => {
+    if (!running.value) return
+    if (scene.value === 'night' && (event.type !== 'pointermove' || event.pointerType !== 'mouse' || !event.isPrimary)) return
+    renderer.interact(event.clientX, event.clientY, performance.now(), event.type === 'pointerdown')
+  }
+  // A completed click avoids flashes while dragging or scrolling on touch screens.
+  const glint = (event: MouseEvent) => {
+    if (!running.value || scene.value !== 'night' || event.defaultPrevented || event.button !== 0 || !event.detail) return
+    if (!(event.target instanceof Element) || event.target.closest(
+      'a, button, input, textarea, select, label, summary, [contenteditable], [role="button"], [role="link"], dialog, .photo-lightbox, .route-curtain, img, video, article, p, h1, h2, h3, h4, h5, h6'
+    )) return
+    renderer.interact(event.clientX, event.clientY, performance.now(), true)
+  }
   window.addEventListener('pointermove', pointer, { passive: true }); window.addEventListener('pointerdown', pointer, { passive: true })
+  window.addEventListener('click', glint, { passive: true })
   window.addEventListener('resize', resize); document.addEventListener('visibilitychange', sync); motion.addEventListener('change', sync)
   sync()
-  cleanup = () => { loop.dispose(); themeObserver.disconnect(); overlayObserver.disconnect(); stopWatch(); window.removeEventListener('pointermove', pointer); window.removeEventListener('pointerdown', pointer); window.removeEventListener('resize', resize); document.removeEventListener('visibilitychange', sync); motion.removeEventListener('change', sync) }
+  cleanup = () => {
+    loop.dispose(); themeObserver.disconnect(); overlayObserver.disconnect(); stopWatch()
+    window.removeEventListener('pointermove', pointer); window.removeEventListener('pointerdown', pointer)
+    window.removeEventListener('click', glint); window.removeEventListener('resize', resize)
+    document.removeEventListener('visibilitychange', sync); motion.removeEventListener('change', sync)
+  }
 })
 onBeforeUnmount(() => cleanup())
 </script>

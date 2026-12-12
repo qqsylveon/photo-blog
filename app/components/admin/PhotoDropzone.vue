@@ -77,14 +77,7 @@ defineExpose({ open: () => input.value?.click() })
   background: linear-gradient(112deg, color-mix(in srgb, #87c8b4 20%, var(--color-surface)), var(--color-surface) 50%, color-mix(in srgb, #e0a3ae 15%, var(--color-surface)));
   box-shadow: inset 0 1px 0 var(--glass-edge), var(--card-shadow);
 }
-.photo-dropzone::before {
-  content: '';
-  position: absolute;
-  inset: .55rem;
-  border: 1.5px dashed color-mix(in srgb, var(--color-muted) 35%, transparent);
-  border-radius: 1.15rem;
-}
-.photo-dropzone > :not(input), .photo-dropzone::before { pointer-events: none; }
+.photo-dropzone > :not(input) { pointer-events: none; }
 .photo-dropzone input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: inherit; }
 .upload-scene { width: clamp(9.25rem, 16vw, 12.5rem); transition: transform .22s ease; }
 .upload-copy { display: grid; gap: .45rem; text-align: left; }
@@ -100,18 +93,16 @@ defineExpose({ open: () => input.value?.click() })
   background: var(--color-text);
   color: var(--color-surface);
   font-weight: 550;
-  transition: transform .22s ease;
 }
 .photo-dropzone:focus-within { outline: 3px solid var(--color-accent); outline-offset: 3px; }
 .photo-dropzone[data-disabled=true] { cursor: default; }
 .photo-dropzone[data-disabled=true] .upload-action { opacity: .6; }
 .photo-dropzone[data-disabled=false]:hover .upload-scene, .photo-dropzone[data-drag-active=true] .upload-scene { transform: translateY(-3px) rotate(-4deg); }
-.photo-dropzone[data-disabled=false]:hover .upload-action { transform: translateY(-2px); }
 .photo-dropzone[data-drag-active=true] {
   background: color-mix(in srgb, #87c8b4 32%, var(--color-surface));
   border-color: var(--color-muted);
+  box-shadow: inset 0 0 0 3px var(--color-muted), var(--card-shadow);
 }
-.photo-dropzone[data-drag-active=true]::before { border-color: var(--color-muted); }
 @media (max-width: 740px) {
   .photo-dropzone { flex-direction: column; gap: .85rem; padding: 1.25rem 1rem 1.6rem; }
   .upload-scene { width: 8rem; }
@@ -120,6 +111,6 @@ defineExpose({ open: () => input.value?.click() })
   .upload-copy small { font-size: .8rem; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .photo-dropzone .upload-scene, .photo-dropzone .upload-action { transform: none !important; transition: none; }
+  .photo-dropzone .upload-scene { transform: none !important; transition: none; }
 }
 </style>

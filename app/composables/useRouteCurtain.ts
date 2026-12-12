@@ -26,8 +26,13 @@ const defaultTiming: RouteCurtainTiming = {
   wait: duration => new Promise(resolve => setTimeout(resolve, duration)),
   reducedMotion: () => window.matchMedia('(prefers-reduced-motion: reduce)').matches,
   snapshot: () => {
-    const clone = document.querySelector('.site-shell')?.cloneNode(true) as HTMLElement | undefined
-    clone?.querySelectorAll('.route-curtain, canvas, [data-ambient-primer], script, iframe').forEach(element => element.remove())
+    const shell = document.querySelector('.site-shell')
+    const clone = shell?.cloneNode(false) as HTMLElement | undefined
+    // The scene mirrors the live atmosphere separately. Keep it and the curtain out of the DOM copy.
+    shell?.querySelectorAll(':scope > :is(.site-header, .site-main, .site-footer)').forEach(element => {
+      clone?.append(element.cloneNode(true))
+    })
+    clone?.querySelectorAll('canvas, script, iframe').forEach(element => element.remove())
     clone?.querySelectorAll('[id]').forEach(element => element.removeAttribute('id'))
     return { html: clone?.outerHTML ?? '', scrollY: window.scrollY }
   }

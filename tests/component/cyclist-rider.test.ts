@@ -16,14 +16,27 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-it('renders the pelican by default with each webbed foot at the corresponding bicycle pedal', () => {
-  const wrapper = mount(CyclistTransition, { props: { snapshot, running: false } })
+it.each([
+  { variant: undefined, duration: 1300 },
+  { variant: 'pelican', duration: 1700 }
+] as const)('keeps the feet on the pedals and finishes the pelican ride at $duration ms', ({ variant, duration }) => {
+  let tick!: FrameRequestCallback
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { tick = callback; return 1 })
+  vi.spyOn(performance, 'now').mockReturnValue(0)
+  const animate = vi.spyOn(Element.prototype, 'animate').mockImplementation(() => ({ cancel() {} } as Animation))
+  const wrapper = mount(CyclistTransition, { props: { snapshot, running: true, variant } })
   try {
-    expect(wrapper.attributes('data-ride-variant')).toBe('pelican')
+    expect(wrapper.attributes('data-ride-variant')).toBe(variant ?? 'pelican-fast')
     expect(wrapper.find('.pelican-body #pelican-pouch').exists()).toBe(true)
     expect(wrapper.find('.pelican-bicycle .crank').exists()).toBe(true)
     expect(wrapper.get('.rider-upper--near .foot').attributes('transform')).toBe('translate(254.88 182.72)')
     expect(wrapper.get('.rider-upper--far .foot').attributes('transform')).toBe('translate(209.12 182.72)')
+    const rider = wrapper.get<HTMLElement>('.cycling-rider').element
+    expect(animate).toHaveBeenCalledWith(expect.any(Array), expect.objectContaining({ duration }))
+    tick(duration - 1)
+    expect(rider.style.visibility).toBe('visible')
+    tick(duration)
+    expect(rider.style.visibility).toBe('hidden')
   } finally {
     wrapper.unmount()
   }

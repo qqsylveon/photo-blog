@@ -1,0 +1,141 @@
+import { expect, it } from 'vitest'
+import { createNightScene, nightStars } from '../../app/utils/ambient-night'
+
+// Record only the primitives needed to compare successive frames.
+function sky() {
+  const circles: number[][] = []
+  const curves: { x: number, y: number, alpha: number }[] = []
+  const gradient = { addColorStop() {} }
+  let trails = 0
+  const context = {
+    globalAlpha: 1, save() {}, restore() {}, beginPath() {}, fill() {}, stroke() {}, moveTo() {}, lineTo() {},
+    quadraticCurveTo(_cx: number, _cy: number, x: number, y: number) { curves.push({ x, y, alpha: this.globalAlpha }) },
+    arc(x: number, y: number, radius: number) { circles.push([x, y, radius, this.globalAlpha]) },
+    createRadialGradient() { return gradient },
+    createLinearGradient() { trails++; return gradient }
+  }
+  const scene = createNightScene(context as unknown as CanvasRenderingContext2D)
+  function frame(elapsed: number, width = 1440) {
+    circles.length = curves.length = trails = 0
+    scene.draw(50000 + elapsed, width, 900, elapsed)
+    const star = circles.find(circle => circle[2] === nightStars[0]!.radius)!
+    const glints = []
+    for (let i = 0; i < curves.length; i += 4) {
+      const right = curves[i]!, left = curves[i + 2]!
+      glints.push({ x: (right.x + left.x) / 2, y: right.y, alpha: right.alpha, height: curves[i + 1]!.y - right.y })
+    }
+    return { x: star[0]!, y: star[1]!, trails, curves: curves.length, brightness: curves[0]?.alpha, glints, circles: circles.slice() }
+  }
+  return { ...scene, frame }
+}
+
+it('keeps the primer aligned for the crossfade, then drifts smoothly on the scene clock', () => {
+  const { frame } = sky()
+  const start = frame(0)
+  expect(start.x).toBeCloseTo(nightStars[0]!.x * 1440)
+  expect(start.y).toBeCloseTo(nightStars[0]!.y * 900)
+  expect(frame(900).x).toBeCloseTo(start.x)
+  const later = frame(9000)
+  expect(start.x - later.x).toBeGreaterThan(34)
+  expect(start.x - later.x).toBeLessThan(40)
+  expect(Math.abs(frame(9050).x - later.x)).toBeLessThan(.3)
+  expect(frame(9000)).toEqual(later)
+})
+
+it.each([390, 1440])('leaves pauses between showers and sometimes pairs meteors at %ipx', width => {
+  const { frame } = sky()
+  expect(frame(0, width).trails).toBe(0)
+  const counts = Array.from({ length: 240 }, (_, i) => frame(1000 + i * 100, width).trails)
+  expect(counts).toContain(0)
+  expect(counts).toContain(1)
+  expect(counts).toContain(2)
+  expect(Math.max(...counts)).toBeLessThanOrEqual(3)
+})
+
+it('fades out each click, caps simultaneous flashes, and clears them on reset', () => {
+  const { frame, interact, reset } = sky()
+  expect(frame(0).curves).toBe(0)
+  interact(325, 410, 50000)
+  const peak = frame(180)
+  expect(peak.curves).toBeGreaterThanOrEqual(4)
+  const fading = frame(900), lingering = frame(1400)
+  expect(fading.brightness).toBeLessThan(peak.brightness!)
+  expect(lingering.glints[0]!.x).toBeCloseTo(325)
+  expect(lingering.brightness).toBeGreaterThan(.1)
+  expect(lingering.brightness).toBeLessThan(fading.brightness!)
+  expect(frame(2000).curves).toBe(0)
+  for (let i = 0; i < 50; i++) interact(20 + i, 40, 52500)
+  expect(frame(2680).curves).toBeLessThanOrEqual(peak.curves * 8)
+  reset()
+  expect(frame(2700).curves).toBe(0)
+})
+
+it('blooms into a bright star with a halo and drifting luminous specks, then clears', () => {
+  const { frame, interact } = sky(), background = sky()
+  expect(interact(100, 120, 50000, false)).toBe(true)
+  expect(interact(102, 122, 50016, false)).toBe(false)
+  const early = frame(12), peak = frame(105), fading = frame(450)
+  const star = peak.glints[0]!
+  expect(star.height).toBeGreaterThan(9)
+  expect(star.alpha).toBeGreaterThan(.8)
+  expect(star.alpha).toBeGreaterThan(early.brightness!)
+  expect(fading.brightness!).toBeLessThan(star.alpha)
+  const added = peak.circles.slice(background.frame(105).circles.length)
+  expect(added.some(([, , radius]) => radius! > star.height)).toBe(true)
+  const specks = (arcs: number[][]) => arcs.filter(([x, y, r]) =>
+    r! < 2 && Math.hypot(x! - star.x, y! - star.y) > 2)
+  expect(specks(added).length).toBeGreaterThanOrEqual(2)
+  const later = specks(fading.circles.slice(background.frame(450).circles.length))
+  expect(later.length).toBeGreaterThan(0)
+  expect(later[0]!.slice(0, 2)).not.toEqual(specks(added)[0]!.slice(0, 2))
+  expect(frame(1800)).toEqual(background.frame(1800))
+})
+
+it('lets the halos rise, expand and soften after a sweep stops and the sharp glints fade', () => {
+  const { frame, interact } = sky(), background = sky()
+  interact(100, 120, 50000, false)
+  interact(244, 120, 50045, false)
+  function haze(elapsed: number) {
+    const stopped = frame(elapsed)
+    expect(stopped.glints).toHaveLength(0)
+    return stopped.circles.slice(background.frame(elapsed).circles.length)
+      .filter(([, , radius]) => radius! > 2)
+  }
+  const early = haze(1000), late = haze(1200)
+  expect(early.length).toBeGreaterThan(6)
+  expect(late).toHaveLength(early.length)
+  const [, y, radius, alpha] = early[0]!
+  const [, laterY, laterRadius, laterAlpha] = late[0]!
+  expect(laterY).toBeLessThan(y!)
+  expect(laterRadius).toBeGreaterThan(radius!)
+  expect(laterAlpha).toBeGreaterThan(.01)
+  expect(laterAlpha).toBeLessThan(alpha!)
+  expect(frame(1800)).toEqual(background.frame(1800))
+})
+
+it('fills gaps in a quick sweep without drawing a bridge after a pause', () => {
+  const { frame, interact } = sky()
+  interact(100, 120, 50000, false)
+  interact(244, 120, 50045, false)
+  const sweep = frame(145).glints
+  expect(sweep.some(star => star.x > 120 && star.x < 222)).toBe(true)
+  expect(sweep.some(star => star.x > 222)).toBe(true)
+  interact(530, 120, 50400, false)
+  const resumed = frame(490).glints
+  expect(resumed.some(star => star.x > 270 && star.x < 510)).toBe(false)
+  expect(resumed.some(star => star.x >= 520)).toBe(true)
+})
+
+it('bounds the night trail and clears existing stars and the movement sample on reset', () => {
+  const { frame, interact, reset } = sky()
+  for (let i = 0; i < 100; i++) interact(30 + (i % 8) * 140, 40, 50000 + 8 * i, false)
+  const sweep = frame(813)
+  expect(sweep.glints.length).toBeGreaterThan(3)
+  expect(sweep.glints.length).toBeLessThanOrEqual(32)
+  expect(sweep.glints[0]!.alpha).toBeLessThan(sweep.glints.at(-1)!.alpha)
+  expect(sweep.circles.length - sky().frame(813).circles.length).toBeLessThanOrEqual(256)
+  reset()
+  expect(frame(813)).toEqual(sky().frame(813))
+  interact(465, 40, 50813, false)
+  expect(frame(850).glints).toHaveLength(1)
+})

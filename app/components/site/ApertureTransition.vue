@@ -50,6 +50,6 @@ onBeforeUnmount(()=>dispose())
 <style scoped>
 .aperture-scene { --iris-tip:#b5c7bf;--iris-face:#dce5df;--iris-edge:#bfcfc7;position:absolute;inset:0;overflow:hidden;pointer-events:none;background:var(--iris-face); }
 :global(:root[data-theme="dark"] .aperture-scene) { --iris-tip:#14241d;--iris-face:#35443b;--iris-edge:#1d2d24; }
-.aperture-scene[data-aperture-phase="revealing"],.aperture-scene[data-ready="false"] { background:transparent; }
+.aperture-scene[data-aperture-phase="revealing"] { background:transparent; }
 .aperture-scene :deep(.aperture-canvas) { display:block;width:100%;height:100%; }
 </style>

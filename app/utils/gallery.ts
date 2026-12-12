@@ -1,5 +1,8 @@
 import type { GalleryPhoto } from '~/types/content'
 
+// Some cameras include the make at the start of the model as well.
+export const cameraLabel = (camera?: string) => camera?.trim().replace(/^(\S+)\s+\1(?=\s|$)/i, '$1')
+
 export const mergeGalleryItems = (current: GalleryPhoto[], incoming: GalleryPhoto[]): GalleryPhoto[] => {
   const seen = new Set(current.map(photo => photo.id))
   const appended = incoming.filter(photo => {

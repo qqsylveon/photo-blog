@@ -2,6 +2,7 @@
 import { topicLabel, formatPostDate } from '#shared/notebook'
 import type { PublicPost } from '../../../shared/types/notebook'
 import PostRichBody from './PostRichBody'
+import { excludeLocalViews } from '~/utils/view-preference'
 const props = defineProps<{ post: PublicPost; author: string; avatar?:string; readable: boolean }>()
 const emit = defineEmits<{ images: [post: PublicPost, index: number] }>()
 const root = ref<HTMLElement | null>(null), total = ref(props.post.viewCount)
@@ -12,7 +13,7 @@ function schedule() {
   clearTimeout(timer)
   if (!intersecting || !props.readable || counted || pending || disposed) return
   timer = setTimeout(async () => {
-      if (document.hidden || disposed || !props.readable || !intersecting) return
+      if (document.hidden || disposed || !props.readable || !intersecting || excludeLocalViews()) return
       pending = true
       try {
         const result = await $fetch<{ total: number }>(`/api/public/posts/${props.post.id}/view`, { method: 'POST' })

@@ -297,3 +297,44 @@ test('starts the text even when Canvas is unavailable',async({page,context})=>{
   await expect(page.locator('[data-ambient-background]')).toHaveAttribute('data-running','false')
   await expect(page.locator('[data-ambient-primer]')).toHaveCSS('opacity','1')
 })
+test('hands off an unfinished quote while the about view is still resolving', async ({page,context}) => {
+  await context.addInitScript(() => localStorage.setItem('photo-journal-ambient', 'off'))
+  await page.emulateMedia({ reducedMotion:'no-preference' })
+  await page.goto('/')
+  await expect(page.locator('[data-home-motion-root]')).toHaveAttribute('data-motion-mode','animated')
+  const result = await page.evaluate(async () => {
+    const root = document.querySelector<HTMLElement>('[data-home-motion-root]')!
+    const router = (document.querySelector('#__nuxt') as any).__vue_app__.config.globalProperties.$router
+    let release!:()=>void
+    router.beforeResolve((to:{path:string}) => to.path === '/about'
+      ? new Promise<void>(resolve => { release = resolve }) : undefined)
+    const motion = () => [...root.querySelectorAll<HTMLElement>('.home-glyph')].map(node => node.style.cssText)
+    const before = motion()
+    document.querySelector<HTMLAnchorElement>('.site-header a[href="/about"]')!.click()
+    try {
+      await new Promise<void>(resolve => {
+        const curtain = document.querySelector('[data-route-curtain]')!
+        const observer = new MutationObserver(() => {
+          if (curtain.getAttribute('data-state') === 'covered') { observer.disconnect(); resolve() }
+        })
+        observer.observe(curtain, { attributes:true, attributeFilter:['data-state'] })
+      })
+      const outgoing = document.querySelector<HTMLElement>('.cycling-source-content .gallery-invitation')!
+      const fade = outgoing.getAnimations().find(animation => animation instanceof CSSAnimation && animation.animationName === 'cycling-quote-handoff')
+      const held = motion()
+      await fade?.finished
+      return {
+        unfinished: before.some(style => style.includes('opacity: 0;')),
+        continued: held.some((style,index) => style !== motion()[index]),
+        fades: Boolean(fade),
+        opacity: Number(getComputedStyle(outgoing).opacity)
+      }
+    } finally { release?.() }
+  })
+  expect(result.unfinished).toBe(true)
+  expect(result.continued).toBe(false)
+  expect(result.fades).toBe(true)
+  expect(result.opacity).toBe(0)
+  await expect(page).toHaveURL(/\/about$/)
+  await expect(page.locator('[data-route-curtain]')).toHaveAttribute('data-state','idle')
+})

@@ -1,86 +1,125 @@
 <script setup lang="ts">
-import type { GalleryPage, GalleryPhoto, PhotoContext } from '~/types/content'
+import JournalDoodle from '~/components/ui/JournalDoodle.vue'
+import { shallowReactive } from 'vue'
+import type { Category, GalleryPage, GalleryPhoto, PhotoContext } from '~/types/content'
 import { mergeGalleryItems } from '~/utils/gallery'
 
 definePageMeta({ keepalive: true, scrollToTop: false })
 const route = useRoute()
 const pageSize = 24
-const activeCategory = computed(() => typeof route.query.category === 'string' ? route.query.category : undefined)
-const lightbox = usePhotoLightbox(id => $fetch<PhotoContext>(`/api/public/photos/${encodeURIComponent(id)}`, {
-  query: { category: activeCategory.value }
-}))
+const activeCategory = computed(() => typeof route.query.category === 'string' ? route.query.category || undefined : undefined)
+let categoryVisit = 0
+const lightbox = usePhotoLightbox(async id => {
+  const visit = categoryVisit
+  const context = await $fetch<PhotoContext>(`/api/public/photos/${encodeURIComponent(id)}`, {
+    query: { category: activeCategory.value }
+  })
+  if (visit !== categoryVisit) throw new Error('Gallery category changed')
+  return context
+})
 const lightboxOpen = lightbox.isOpen
 const lightboxContext = lightbox.context
 const lightboxOriginScrollY = lightbox.originScrollY
 const galleryReady = ref(false)
-const requestKey = computed(() => `gallery:${activeCategory.value ?? 'all'}`)
+const categories = shallowRef<Category[]>([])
+const fetchPage = (category?: string, cursor?: string) => $fetch<GalleryPage>('/api/public/gallery', {
+  query: { category, cursor, limit: pageSize }
+})
 
-const { data, pending, error: loadError, refresh } = await useAsyncData(
-  requestKey,
-  () => $fetch<GalleryPage>('/api/public/gallery', {
-    query: { category: activeCategory.value, limit: pageSize }
-  }),
+// Nuxt owns the initial SSR/hydration request. Later category visits use the
+// same page instance, so keep their grids and in-flight requests here too.
+const initialCategory = activeCategory.value
+const { data, error } = await useAsyncData(
+  `gallery:${initialCategory ?? ''}`,
+  () => fetchPage(initialCategory),
   { lazy: true }
 )
 
-const photos = shallowRef<GalleryPhoto[]>(mergeGalleryItems([], data.value?.items ?? []))
-const hasPhotos = computed(() => photos.value.length > 0)
-const nextCursor = ref(data.value?.nextCursor ?? null)
-const loadingMore = ref(false)
-const moreError=ref('')
-const categories=ref(data.value?.categories??[])
-let generation=0
-watch(activeCategory,()=>{
-  generation++
-  photos.value=[]
-  nextCursor.value=null
-  loadingMore.value=false
-  moreError.value=''
-}, { flush: 'sync' })
+function createFeed(category?: string) {
+  return shallowReactive({
+    category, photos: [] as GalleryPhoto[], nextCursor: null as string | null,
+    pending: true, loadError: false, loadingMore: false, moreError: ''
+  })
+}
+type Feed = ReturnType<typeof createFeed>
+const initial = createFeed(initialCategory)
+const feeds = new Map<string | undefined, Feed>([[initialCategory, initial]])
+const feed = shallowRef(initial)
 
-watch(data, (page) => {
-  photos.value = mergeGalleryItems([], page?.items ?? [])
-  nextCursor.value = page?.nextCursor ?? null
-  if(page)categories.value=page.categories
-})
+function receiveFirstPage(target: Feed, page: GalleryPage) {
+  if (target === feed.value) categories.value = page.categories
+  // A deep-linked photo can supply the grid before the first page arrives.
+  if (!target.photos.length) {
+    target.photos = mergeGalleryItems([], page.items)
+    target.nextCursor = page.nextCursor
+  }
+  target.pending = false
+  target.loadError = false
+}
+
+watch([data, error], ([page, failure]) => {
+  if (page) receiveFirstPage(initial, page)
+  else if (failure) {
+    initial.pending = false
+    initial.loadError = true
+  }
+}, { immediate: true })
+
+async function loadFirstPage(target: Feed) {
+  target.pending = true
+  try {
+    receiveFirstPage(target, await fetchPage(target.category))
+  } catch {
+    target.pending = false
+    target.loadError = true
+  }
+}
+
+watch(activeCategory, category => {
+  categoryVisit++
+  const cached = feeds.get(category)
+  if (cached) {
+    feed.value = cached
+    return
+  }
+  feed.value = createFeed(category)
+  feeds.set(category, feed.value)
+  void loadFirstPage(feed.value)
+}, { flush: 'sync' })
 
 // The detail response already contains the ordered public metadata. Extend
 // the grid behind the viewer only as far as the last page the visitor reached.
-watch([lightboxContext, data], ([context]) => {
-  if (!context || photos.value.some(photo => photo.id === context.photo.id)) return
+watch(lightboxContext, context => {
+  const target = feed.value
+  if (!context || target.photos.some(photo => photo.id === context.photo.id)) return
   const end = Math.ceil((context.index + 1) / pageSize) * pageSize
-  generation++
-  loadingMore.value = false
-  moreError.value = ''
-  photos.value = mergeGalleryItems(photos.value, context.siblings.slice(0, end))
-  nextCursor.value = context.siblings.length > end ? context.siblings[end - 1]!.id : null
+  target.loadingMore = false
+  target.moreError = ''
+  target.photos = mergeGalleryItems(target.photos, context.siblings.slice(0, end))
+  target.nextCursor = context.siblings.length > end ? context.siblings[end - 1]!.id : null
 })
 
 onMounted(() => {
   galleryReady.value = true
 })
 
-const loadMore = async () => {
-  if (!nextCursor.value || loadingMore.value) return
-  loadingMore.value = true
-  moreError.value=''
-  const currentGeneration=generation,category=activeCategory.value,cursor=nextCursor.value
+async function loadMore() {
+  const target = feed.value
+  const cursor = target.nextCursor
+  if (!cursor || target.loadingMore) return
+  target.loadingMore = true
+  target.moreError = ''
   try {
-    const page = await $fetch<GalleryPage>('/api/public/gallery', {
-      query: {
-        ...(category ? { category } : {}),
-        cursor,
-        limit: pageSize
-      }
-    })
-    if(currentGeneration!==generation)return
-    photos.value = mergeGalleryItems(photos.value, page.items)
-    nextCursor.value = page.nextCursor === cursor ? null : page.nextCursor
+    const page = await fetchPage(target.category, cursor)
+    // The filmstrip may already have advanced past this cursor.
+    if (target.nextCursor !== cursor) return
+    target.photos = mergeGalleryItems(target.photos, page.items)
+    target.nextCursor = page.nextCursor === cursor ? null : page.nextCursor
   } catch {
-    if(currentGeneration===generation)moreError.value='照片没有加载出来，可以再试一次。'
-  } finally {
-    if(currentGeneration===generation)loadingMore.value = false
+    if (target.nextCursor !== cursor) return
+    target.moreError = '照片没有加载出来，可以再试一次。'
   }
+  target.loadingMore = false
 }
 
 useSeoMeta({
@@ -94,7 +133,7 @@ useSeoMeta({
     <header class="gallery-heading">
       <div>
         <p class="eyebrow">THE ARCHIVE</p>
-        <h1>摄影集</h1>
+        <h1>摄影集<JournalDoodle kind="film" /></h1>
       </div>
       <p>每一张照片，都留着一段可以重返的日常。选择一个主题，或只是向下慢慢观看。</p>
     </header>
@@ -104,21 +143,21 @@ useSeoMeta({
       :active-category="activeCategory"
     />
 
-    <UiSkeleton v-if="pending && !hasPhotos" variant="gallery" label="正在加载照片" :count="6"/>
-    <UiEmptyState v-else-if="loadError && !hasPhotos" art="error" title="照片暂时没有加载出来。" description="连接可能有些慢，重新加载即可继续观看。"><button class="admin-secondary" @click="refresh()">重新加载照片</button></UiEmptyState>
+    <UiSkeleton v-if="feed.pending && !feed.photos.length" variant="gallery" label="正在加载照片" :count="6"/>
+    <UiEmptyState v-else-if="feed.loadError && !feed.photos.length" art="error" title="照片暂时没有加载出来。" description="连接可能有些慢，重新加载即可继续观看。"><button class="admin-secondary" @click="loadFirstPage(feed)">重新加载照片</button></UiEmptyState>
     <GalleryGrid
       v-else
-      :items="photos"
+      :items="feed.photos"
       :filtered="Boolean(activeCategory)"
       :interactive="galleryReady"
       @select="lightbox.openPhoto"
     />
 
-    <UiSkeleton v-if="loadingMore" variant="gallery" label="正在加载更多照片" :count="3"/>
-    <div v-if="nextCursor" class="gallery-more">
-      <p v-if="moreError" role="alert">{{ moreError }}</p>
-      <button type="button" :disabled="loadingMore" @click="loadMore">
-        {{ loadingMore ? '正在加载…' : '加载更多' }}
+    <UiSkeleton v-if="feed.loadingMore" variant="gallery" label="正在加载更多照片" :count="3"/>
+    <div v-if="feed.nextCursor" class="gallery-more">
+      <p v-if="feed.moreError" role="alert">{{ feed.moreError }}</p>
+      <button type="button" :disabled="feed.loadingMore" @click="loadMore">
+        {{ feed.loadingMore ? '正在加载…' : '加载更多' }}
       </button>
     </div>
 

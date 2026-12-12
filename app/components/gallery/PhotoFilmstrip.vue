@@ -64,11 +64,22 @@ onBeforeUnmount(() => observer?.disconnect())
 .photo-filmstrip {
   position: relative;
   display: flex;
-  gap: clamp(0.55rem, 0.8vw, 0.875rem);
-  padding: 0.875rem 1.25rem max(0.875rem, env(safe-area-inset-bottom));
-  background: color-mix(in srgb, var(--color-surface) 62%, transparent);
-  border-top: 1px solid var(--color-line);
-  overflow-x: auto;
+  align-items: center;
+  gap: clamp(.7rem, .95vw, 1rem);
+  --inset: clamp(.6rem, 1.1vw, 1.35rem);
+  justify-self: center;
+  width: max-content;
+  max-width: calc(100% - 2 * var(--inset));
+  min-width: 0;
+  margin-bottom: max(.8rem, env(safe-area-inset-bottom));
+  padding: .85rem 1.1rem;
+  border: 1px solid var(--color-line);
+  border-radius: 1.6rem;
+  background:
+    linear-gradient(110deg, #89baa51a, transparent 50%, #e2b67514),
+    color-mix(in srgb, var(--color-surface) 85%, transparent);
+  box-shadow: inset 0 1px 1px var(--glass-edge), 0 5px 18px #132f2610;
+  overflow: auto hidden;
   overscroll-behavior-x: contain;
   scrollbar-width: none;
 }
@@ -79,21 +90,27 @@ button {
   aspect-ratio: 1;
   padding: 0;
   border: 0;
-  border-radius: 0.48rem;
+  border-radius: .95rem;
   background: var(--color-line);
-  opacity: 0.72;
+  box-shadow: 0 0 0 1px var(--color-line);
+  opacity: .74;
   overflow: hidden;
   cursor: pointer;
-  transition: opacity 150ms, box-shadow 150ms;
 }
 button:first-child { margin-inline-start: auto; }
 button:last-child { margin-inline-end: auto; }
 button:hover, button:focus-visible, button[aria-current] { opacity: 1; }
-button[aria-current] { box-shadow: 0 0 0 2px var(--color-surface), 0 0 0 4px var(--color-text); }
-button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 4px; }
+button[aria-current] {
+  box-shadow: 0 0 0 3px var(--color-surface), 0 0 0 5px var(--color-accent), 0 4px 14px #12291d38;
+}
+button:focus-visible { outline: 2px solid var(--color-text); outline-offset: 5px; }
 img { display: block; width: 100%; height: 100%; object-fit: cover; }
+@media (prefers-reduced-motion: no-preference) {
+  button { transition: opacity .2s, box-shadow .2s, transform .25s ease; }
+  button:hover { transform: translateY(-2px); }
+}
 @media (max-width: 720px) {
-  .photo-filmstrip { padding: 0.75rem 0.875rem; gap: 0.65rem; }
-  button { width: 3.25rem; }
+  .photo-filmstrip { padding: .7rem .8rem; gap: .8rem; border-radius: 1.3rem; margin-bottom: .6rem; }
+  button { width: 3.25rem; border-radius: .78rem; }
 }
 </style>

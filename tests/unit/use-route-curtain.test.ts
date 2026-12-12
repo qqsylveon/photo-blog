@@ -54,13 +54,13 @@ describe('route curtain targets', () => {
 })
 
 describe('createRouteCurtainController', () => {
-  it('uses the pelican by default and finishes with the existing 100 ms settling time', async () => {
+  it('defaults to the 1.3 second pelican and keeps the 100 ms settling time', async () => {
     const fake = createRouter(), wait = vi.fn(() => Promise.resolve())
     const controller = createRouteCurtainController(fake.router, { nextFrame: () => Promise.resolve(), wait, reducedMotion: () => false })
     await fake.before('/about')
-    expect(controller.aboutRide.value).toBe('pelican')
+    expect(controller.aboutRide.value).toBe('pelican-fast')
     await fake.after('/about')
-    expect(wait).toHaveBeenCalledWith(1800)
+    expect(wait).toHaveBeenCalledWith(1400)
   })
 
   it('keeps the chosen 2.2 second rider for the entire current navigation', async () => {

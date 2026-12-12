@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { defaultSiteCopy, homeQuoteSizes, postTopics } from '../../shared/notebook'
 import { MAX_POST_BODY, postDocumentSchema, postDocumentText } from '../../shared/post-document'
-import type { AdminPost, PostPage, PublicPost, SiteCopy } from '../../shared/types/notebook'
+import { aboutRideVariants, type AdminPost, type PostPage, type PublicPost, type SiteCopy } from '../../shared/types/notebook'
 import type { PhotoAsset } from '../../shared/types/admin'
 
 const text = (max: number) => z.string().trim().max(max)
@@ -12,7 +12,7 @@ const copySchema = z.object({
   homeQuoteSize: z.literal(homeQuoteSizes),
   homeLinkLabel: text(24).min(1),
   aboutTitle: text(40).min(1),
-  aboutRideVariant: z.enum(['pelican', 'cyclist']),
+  aboutRideVariant: z.enum(aboutRideVariants),
   aboutStatement: text(200),
   aboutBody: text(4000),
   authorName: text(40).min(1),

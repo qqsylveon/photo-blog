@@ -5,72 +5,220 @@ function sprite(width: number, height: number, paint: (ctx: CanvasRenderingConte
   return canvas
 }
 
-export function createLeafSprite(variant=0) {
-  return sprite(240,180,ctx=>{
-    ctx.translate(120,96);ctx.scale(1,.72);ctx.rotate(variant*.72-.25)
-    const leaf=new Path2D(),start=.26+variant*.025,end=Math.PI*2-.24
-    leaf.moveTo(2,4);leaf.quadraticCurveTo(45,5,Math.cos(start)*92,Math.sin(start)*92)
-    for(let i=0;i<=120;i++){
-      const a=start+(end-start)*i/120,r=92+Math.sin(a*9+variant)*1.5+Math.sin(a*17)*.6
-      leaf.lineTo(Math.cos(a)*r,Math.sin(a)*r)
+const TAU = Math.PI * 2
+
+export function createWaterShadowSprite() {
+  return sprite(96, 96, ctx => {
+    const shadow = ctx.createRadialGradient(48, 48, 0, 48, 48, 48)
+    shadow.addColorStop(0, 'rgba(40,79,70,.84)')
+    shadow.addColorStop(.46, 'rgba(45,85,77,.55)')
+    shadow.addColorStop(.77, 'rgba(49,88,84,.19)')
+    shadow.addColorStop(1, 'rgba(49,88,84,0)')
+    ctx.fillStyle = shadow
+    ctx.fillRect(0, 0, 96, 96)
+  })
+}
+
+export function createLeafSprite(variant = 0) {
+  return sprite(240, 180, ctx => {
+    ctx.translate(120, 90)
+    ctx.scale(1, .73)
+    const rim = (angle: number) => 92 + 3.1 * Math.sin(angle * 3 + variant * 1.6)
+      + 1.6 * Math.sin(angle * 7 - variant * .8) + .6 * Math.cos(angle * 13)
+    const leaf = new Path2D()
+    for (let i = 0; i < 120; i++) {
+      const angle = i / 120 * TAU, radius = rim(angle)
+      const x = Math.cos(angle) * radius, y = Math.sin(angle) * radius
+      if (i === 0) leaf.moveTo(x, y)
+      else leaf.lineTo(x, y)
     }
-    leaf.quadraticCurveTo(45,-5,2,4);leaf.closePath()
-    const fill=ctx.createRadialGradient(-25,-30,3,5,10,115)
-    fill.addColorStop(0,'#c0d5a8');fill.addColorStop(.42,'#8fb88c');fill.addColorStop(.8,'#63947b');fill.addColorStop(1,'#487864')
-    ctx.fillStyle=fill;ctx.fill(leaf);ctx.save();ctx.clip(leaf)
-    for(let i=0;i<17;i++){
-      const a=.47+i*(Math.PI*2-.72)/17,x=Math.cos(a)*92,y=Math.sin(a)*92
-      ctx.beginPath();ctx.moveTo(0,0);ctx.bezierCurveTo(x*.25-y*.035,y*.25+x*.035,x*.66-y*.03,y*.66+x*.03,x,y)
-      ctx.strokeStyle='rgba(55,111,84,.34)';ctx.lineWidth=1.25;ctx.stroke()
-      ctx.beginPath();ctx.moveTo(-.6,-.6);ctx.quadraticCurveTo(x*.55-y*.025,y*.55+x*.025,x-.6,y-.6)
-      ctx.strokeStyle='rgba(226,242,191,.62)';ctx.lineWidth=.65;ctx.stroke()
-      for(const fraction of [.3,.5,.7])for(const side of [-1,1]){
-        const fork=a+side*.16,r=92*(fraction+.2)
-        ctx.beginPath();ctx.moveTo(x*fraction,y*fraction);ctx.quadraticCurveTo(Math.cos(fork)*r*.9,Math.sin(fork)*r*.9,Math.cos(fork)*r,Math.sin(fork)*r)
-        ctx.strokeStyle='rgba(218,238,187,.45)';ctx.lineWidth=.42;ctx.stroke()
+    leaf.closePath()
+
+    const fill = ctx.createLinearGradient(-66, -74, 47, 92)
+    fill.addColorStop(0, '#b9cea2')
+    fill.addColorStop(.4, variant === 1 ? '#8fb5a0' : '#98b885')
+    fill.addColorStop(1, '#4e7f68')
+    ctx.fillStyle = fill
+    ctx.fill(leaf)
+    ctx.save()
+    ctx.clip(leaf)
+    const cup = ctx.createRadialGradient(0, 0, 2, -9, -5, 76)
+    cup.addColorStop(0, 'rgba(64,104,76,.6)')
+    cup.addColorStop(.54, 'rgba(82,122,86,.14)')
+    cup.addColorStop(1, 'rgba(225,240,191,.13)')
+    ctx.fillStyle = cup
+    ctx.fillRect(-100, -100, 200, 200)
+    for (let i = 0; i < 18; i++) {
+      const angle = i / 18 * TAU + variant * .1 + Math.sin(i * 2.7) * .05, radius = rim(angle)
+      const x = Math.cos(angle) * radius, y = Math.sin(angle) * radius
+      ctx.beginPath()
+      ctx.moveTo(0, 0)
+      ctx.bezierCurveTo(x * .25 - y * .04, y * .25 + x * .04, x * .67 - y * .04, y * .67 + x * .04, x, y)
+      ctx.strokeStyle = 'rgba(49,104,75,.31)'
+      ctx.lineWidth = 1.45
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.moveTo(-.75, -.7)
+      ctx.bezierCurveTo(x * .25 - y * .04, y * .25 + x * .04, x * .67 - y * .04, y * .67 + x * .04, x - .7, y - .7)
+      ctx.strokeStyle = 'rgba(228,240,193,.57)'
+      ctx.lineWidth = .72
+      ctx.stroke()
+      ctx.beginPath()
+      for (const fraction of [.34, .58, .76]) for (const side of [-1, 1]) {
+        const fork = angle + side * .15, end = radius * (fraction + .15)
+        ctx.moveTo(x * fraction - y * .025, y * fraction + x * .025)
+        ctx.quadraticCurveTo(Math.cos(fork) * end * .89, Math.sin(fork) * end * .89, Math.cos(fork) * end, Math.sin(fork) * end)
       }
+      ctx.strokeStyle = 'rgba(221,237,187,.46)'
+      ctx.lineWidth = .45
+      ctx.stroke()
     }
-    ctx.restore();ctx.strokeStyle='rgba(66,116,88,.8)';ctx.lineWidth=1.15;ctx.stroke(leaf)
-    // Rolled lip on the notch, with the centre vein still attached to the leaf.
-    ctx.beginPath();ctx.moveTo(91,-23);ctx.quadraticCurveTo(44,-8,2,4);ctx.quadraticCurveTo(41,12,89,26)
-    ctx.strokeStyle='rgba(228,241,190,.85)';ctx.lineWidth=1.8;ctx.stroke()
-    ctx.beginPath();ctx.arc(-1,0,3.8,0,Math.PI*2);ctx.fillStyle='#b0ca96';ctx.fill()
-    for(const [x,y,r] of [[-36,-29,3.8],[36,36,2.8],[-12,54,1.8]]){
-      const drop=ctx.createRadialGradient(x!-r!*.3,y!-r!*.4,.3,x!,y!,r!)
-      drop.addColorStop(0,'rgba(255,255,250,.95)');drop.addColorStop(.5,'rgba(224,244,222,.5)');drop.addColorStop(1,'rgba(45,100,81,.6)')
-      ctx.fillStyle=drop;ctx.beginPath();ctx.arc(x!,y!,r!,0,Math.PI*2);ctx.fill()
-      ctx.fillStyle='rgba(255,255,248,.9)';ctx.beginPath();ctx.arc(x!-r!*.28,y!-r!*.3,r!*.24,0,Math.PI*2);ctx.fill()
+    ctx.restore()
+
+    ctx.strokeStyle = 'rgba(55,106,82,.83)'
+    ctx.lineWidth = 1.6
+    ctx.stroke(leaf)
+    // Catch light on the raised part of the rim where the leaf curves upward.
+    ctx.beginPath()
+    for (let i = 0; i <= 38; i++) {
+      const angle = 3.16 + i / 38 * 1.97, radius = rim(angle) - 1.7
+      const x = Math.cos(angle) * radius, y = Math.sin(angle) * radius
+      if (i === 0) ctx.moveTo(x, y)
+      else ctx.lineTo(x, y)
+    }
+    ctx.strokeStyle = 'rgba(225,241,194,.74)'
+    ctx.lineWidth = 1.5
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.ellipse(0, 0, 3.2, 2.7, .3, 0, TAU)
+    ctx.fillStyle = '#bdd3a1'
+    ctx.fill()
+    for (const [x, y, radius] of [[-30, -29, 3.8], [22, 41, 2.6], [-19, 51, 1.8]] as const) {
+      const drop = ctx.createRadialGradient(x - radius * .3, y - radius * .4, .3, x, y, radius)
+      drop.addColorStop(0, 'rgba(255,255,250,.95)')
+      drop.addColorStop(.5, 'rgba(224,244,222,.5)')
+      drop.addColorStop(1, 'rgba(45,100,81,.6)')
+      ctx.fillStyle = drop
+      ctx.beginPath()
+      ctx.arc(x, y, radius, 0, TAU)
+      ctx.fill()
     }
   })
 }
 
-export function createLotusBudSprite(){
-  return sprite(100,160,ctx=>{
-    ctx.strokeStyle='#749a7c';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(47,155);ctx.quadraticCurveTo(56,106,50,80);ctx.stroke()
-    const blush=ctx.createLinearGradient(32,25,65,91);blush.addColorStop(0,'#d8a7bd');blush.addColorStop(.6,'#ecd3dc');blush.addColorStop(1,'#b77e9d')
-    ctx.fillStyle=blush;ctx.strokeStyle='#b7839f';ctx.lineWidth=.8
-    ctx.beginPath();ctx.moveTo(50,23);ctx.bezierCurveTo(22,46,27,80,50,87);ctx.bezierCurveTo(75,77,76,49,50,23);ctx.fill();ctx.stroke()
-    ctx.beginPath();ctx.moveTo(50,26);ctx.quadraticCurveTo(36,59,50,86);ctx.quadraticCurveTo(65,58,50,26);ctx.stroke()
-    ctx.strokeStyle='#8ba582';ctx.beginPath();ctx.moveTo(33,70);ctx.quadraticCurveTo(47,94,67,72);ctx.stroke()
+export function createLotusBudSprite() {
+  return sprite(100, 160, ctx => {
+    lotusStem(ctx, 49, 83, 45, 153)
+    const blush = ctx.createLinearGradient(35, 30, 61, 90)
+    blush.addColorStop(0, '#cb83aa')
+    blush.addColorStop(.46, '#edc9dc')
+    blush.addColorStop(.79, '#e5bfd1')
+    blush.addColorStop(1, '#a88790')
+    ctx.beginPath()
+    ctx.moveTo(55, 24)
+    ctx.bezierCurveTo(50, 37, 30, 45, 33, 66)
+    ctx.bezierCurveTo(33, 80, 42, 88, 49, 89)
+    ctx.bezierCurveTo(58, 88, 71, 74, 68, 60)
+    ctx.bezierCurveTo(67, 44, 57, 34, 55, 24)
+    ctx.fillStyle = blush
+    ctx.fill()
+    ctx.strokeStyle = 'rgba(156,88,127,.55)'
+    ctx.lineWidth = 1
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.moveTo(54, 30)
+    ctx.bezierCurveTo(52, 45, 36, 70, 49, 87)
+    ctx.moveTo(55, 37)
+    ctx.quadraticCurveTo(66, 67, 50, 86)
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.moveTo(49, 91)
+    ctx.quadraticCurveTo(36, 88, 34, 70)
+    ctx.quadraticCurveTo(41, 82, 50, 85)
+    ctx.quadraticCurveTo(60, 82, 65, 72)
+    ctx.quadraticCurveTo(63, 85, 49, 91)
+    ctx.fillStyle = '#879a72'
+    ctx.fill()
   })
 }
+
+function lotusStem(ctx: CanvasRenderingContext2D, x: number, y: number, endX: number, endY: number) {
+  ctx.beginPath()
+  ctx.moveTo(x, y)
+  ctx.bezierCurveTo(x - 8, y + 13, endX - 2, endY - 18, endX, endY)
+  ctx.strokeStyle = '#658765'
+  ctx.lineWidth = 3.4
+  ctx.stroke()
+  ctx.strokeStyle = 'rgba(192,208,155,.64)'
+  ctx.lineWidth = 1.1
+  ctx.stroke()
+}
+
 export function createLotusSprite() {
   return sprite(150, 150, ctx => {
-    ctx.translate(75, 116)
-    const petal = (angle: number, length: number, width: number, light: boolean) => {
-      ctx.save(); ctx.rotate(angle)
-      const gradient = ctx.createLinearGradient(0, -length, 0, 0)
-      gradient.addColorStop(0, light ? '#e7b9d0' : '#d596b6'); gradient.addColorStop(.52, '#f0d8df'); gradient.addColorStop(1, '#bc859c')
-      ctx.beginPath(); ctx.moveTo(0, 0); ctx.bezierCurveTo(-width, -length * .2, -width * .7, -length * .66, 0, -length)
-      ctx.bezierCurveTo(width * .55, -length * .66, width, -length * .2, 0, 0)
-      ctx.fillStyle = gradient; ctx.fill(); ctx.strokeStyle = 'rgba(152,83,115,.5)'; ctx.lineWidth = .7; ctx.stroke()
-      ctx.beginPath(); ctx.moveTo(0, -4); ctx.quadraticCurveTo(-width * .1, -length * .5, 0, -length * .92); ctx.strokeStyle = 'rgba(255,244,240,.7)'; ctx.stroke(); ctx.restore()
+    ctx.translate(75, 105)
+    lotusStem(ctx, 0, -2, -3, 43)
+    const petal = (angle: number, length: number, width: number, bend: number, front: boolean) => {
+      ctx.save()
+      ctx.rotate(angle)
+      const gradient = ctx.createLinearGradient(bend - width * .4, -length, width * .6, 0)
+      gradient.addColorStop(0, front ? '#d887ac' : '#c788ab')
+      gradient.addColorStop(.37, front ? '#f7e1e6' : '#ebbbd0')
+      gradient.addColorStop(.69, front ? '#f3d6e0' : '#efd0dd')
+      gradient.addColorStop(1, '#ad7292')
+      ctx.beginPath()
+      ctx.moveTo(0, 0)
+      ctx.bezierCurveTo(-width * .88, -length * .23, -width + bend * .4, -length * .6, bend, -length)
+      ctx.bezierCurveTo(width * .58 + bend, -length * .77, width * 1.08, -length * .3, 0, 0)
+      ctx.fillStyle = gradient
+      ctx.fill()
+      ctx.strokeStyle = 'rgba(149,80,119,.48)'
+      ctx.lineWidth = .72
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.moveTo(-width * .16, -length * .23)
+      ctx.quadraticCurveTo(-width * .46, -length * .5, bend * .85, -length * .94)
+      ctx.strokeStyle = 'rgba(255,245,242,.68)'
+      ctx.stroke()
+      ctx.restore()
     }
-    for (const angle of [-1.25, -.9, -.5, 0, .5, .9, 1.25]) petal(angle, 58, 23, false)
-    for (const angle of [-.75, -.35, .12, .52]) petal(angle, 74, 17, true)
-    for (const angle of [-.23, .22]) petal(angle, 85, 12, true)
-    ctx.fillStyle = '#c7a35e'; ctx.beginPath(); ctx.ellipse(0, -8, 10, 5, 0, 0, Math.PI * 2); ctx.fill()
-    ctx.strokeStyle = '#74906a'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(-8, 20, -4, 30); ctx.stroke()
+    for (const [angle, length, width, bend] of [
+      [-1.43, 56, 22, -6], [1.43, 58, 23, 4], [-.89, 66, 20, -5], [.84, 68, 21, 4],
+      [-.43, 76, 20, -4], [.32, 82, 16, 5], [-.1, 75, 15, 3]
+    ] as const) petal(angle, length, width, bend, false)
+    for (const [angle, length, width, bend] of [
+      [-1.36, 52, 22, -6], [1.34, 54, 20, 5], [-.72, 60, 19, -2], [.67, 56, 20, 8]
+    ] as const) petal(angle, length, width, bend, true)
+
+    // The lotus receptacle and surrounding stamens sit inside the front petals.
+    ctx.fillStyle = '#bca267'
+    ctx.beginPath()
+    ctx.moveTo(-12, -23)
+    ctx.quadraticCurveTo(-9, -10, -3, -8)
+    ctx.quadraticCurveTo(8, -8, 12, -23)
+    ctx.fill()
+    ctx.fillStyle = '#e3c77e'
+    ctx.beginPath()
+    ctx.ellipse(0, -23, 12, 5, -.08, 0, TAU)
+    ctx.fill()
+    ctx.fillStyle = '#9e905e'
+    for (const [x, y] of [[-6, -24], [0, -25], [6, -24], [-3, -21], [3, -21]] as const) {
+      ctx.beginPath()
+      ctx.ellipse(x, y, 1.25, .67, 0, 0, TAU)
+      ctx.fill()
+    }
+    ctx.strokeStyle = '#c6a566'
+    ctx.lineWidth = 1.5
+    for (let i = 0; i < 9; i++) {
+      const x = -13 + i * 3.2, spread = x * .3
+      ctx.beginPath()
+      ctx.moveTo(x, -10)
+      ctx.quadraticCurveTo(x + spread, -15, x + spread, -18 + Math.sin(i * 2.6) * 2)
+      ctx.stroke()
+    }
+    for (const [angle, length, width, bend] of [
+      [-1.45, 39, 17, -4], [1.56, 42, 18, 4], [-1.16, 29, 15, -6], [.94, 28, 16, 4], [-.46, 19, 14, 1]
+    ] as const) petal(angle, length, width, bend, true)
   })
 }
 
@@ -123,9 +271,10 @@ export function createEgretSprite(){
 }
 
 export function drawEgret(ctx:CanvasRenderingContext2D,bird:HTMLCanvasElement,x:number,y:number,scale:number,time:number,visibility=1){
+  if (visibility <= 0) return
   ctx.save();ctx.translate(x,y+70*scale);ctx.scale(scale,-scale*.34);ctx.globalAlpha=.08*visibility;ctx.drawImage(bird,-90,-240);ctx.restore()
   ctx.save();ctx.translate(x,y+70*scale);ctx.rotate(Math.sin(time*.00032)*.004);ctx.scale(scale,scale);ctx.globalAlpha=.73*visibility;ctx.drawImage(bird,-90,-240);ctx.restore()
-  ctx.save();ctx.strokeStyle='rgba(104,148,135,.2)';ctx.lineWidth=.7
+  ctx.save();ctx.strokeStyle='rgba(104,148,135,.2)';ctx.globalAlpha=visibility;ctx.lineWidth=.7
   for(let i=0;i<2;i++){ctx.beginPath();ctx.ellipse(x+2*scale,y+71*scale,(26+i*12+Math.sin(time*.0006+i)*2)*scale,(4+i*3)*scale,0,0,Math.PI*2);ctx.stroke()}
   ctx.restore()
 }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import JournalDoodle from '~/components/ui/JournalDoodle.vue'
 const { public: { icpNumber } } = useRuntimeConfig()
 withDefaults(defineProps<{ showRegistration?: boolean }>(), { showRegistration: true })
 const registrationNumber = icpNumber || '豫ICP备2026056885号'
@@ -10,6 +11,6 @@ const registrationNumber = icpNumber || '豫ICP备2026056885号'
     <p v-if="showRegistration" class="site-footer__registration">
       <a href="http://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">{{ registrationNumber }}</a>
     </p>
-    <p class="site-footer__meta">个人摄影相册</p>
+    <p class="site-footer__meta"><JournalDoodle kind="paws" />个人摄影相册</p>
   </footer>
 </template>

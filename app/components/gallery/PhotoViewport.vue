@@ -9,7 +9,8 @@ const image = ref<HTMLImageElement | null>(null)
 const zoom = ref(1)
 const x = ref(0), y = ref(0)
 const dragging = ref(false)
-const maximum = 1.5
+const maximum = 2
+const doubleClickZoom = 1.5
 let pointer: { id: number; startX: number; startY: number; left: number; top: number } | undefined
 let observer: ResizeObserver | undefined
 
@@ -39,7 +40,7 @@ function wheel(event: WheelEvent) {
   if (event.ctrlKey || !event.deltaY) return
   event.preventDefault()
   const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? window.innerHeight : 1
-  // Four typical 100px notches span the entire 100–150% range.
+  // Four typical 100px notches reach 150%, eight reach 200%.
   zoomTo(zoom.value - event.deltaY * unit / 800, event)
 }
 
@@ -80,7 +81,7 @@ defineExpose({ zoomIn: () => zoomTo(zoom.value + 0.1), zoomOut: () => zoomTo(zoo
 <template>
   <figure
     ref="frame" class="photo-viewport" :class="{ 'is-zoomed': zoom > 1, 'is-dragging': dragging }"
-    @wheel="wheel" @dblclick.prevent="zoomTo(zoom > 1 ? 1 : maximum, $event)"
+    @wheel="wheel" @dblclick.prevent="zoomTo(zoom > 1 ? 1 : doubleClickZoom, $event)"
     @pointerdown="press" @pointermove="move" @pointerup="release" @pointercancel="release" @lostpointercapture="release"
   >
     <!-- Keep the fitted image size stable while the transform changes. -->

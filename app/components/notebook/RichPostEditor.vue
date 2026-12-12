@@ -2,7 +2,8 @@
 import { EditorContent, useEditor } from '@tiptap/vue-3'
 import StarterKit from '@tiptap/starter-kit'
 import { MAX_POST_BODY, postDocumentText, type PostDocument } from '#shared/post-document'
-import PostRichBody from './PostRichBody'
+import MomentBodyPreview from './MomentBodyPreview.vue'
+import MomentBodyWidth from './MomentBodyWidth.vue'
 
 const props = defineProps<{ modelValue: PostDocument; disabled: boolean }>()
 const emit = defineEmits<{ 'update:modelValue': [document: PostDocument] }>()
@@ -11,7 +12,8 @@ const emojiOpen = ref(false)
 const emojiToggle = ref<HTMLButtonElement>()
 const version = ref(0)
 let latest: PostDocument | undefined
-const chars = computed(() => postDocumentText(props.modelValue).length)
+const body = computed(() => postDocumentText(props.modelValue))
+const chars = computed(() => body.value.length)
 const editor = useEditor({
   extensions: [StarterKit.configure({ heading: { levels: [2, 3] }, code: false, codeBlock: false, link: false, horizontalRule: false })],
   content: props.modelValue,
@@ -72,10 +74,14 @@ function format(tool: Tool) {
 }
 
 const emoji = [
+  ['🌚', '黑脸'], ['😅', '苦笑'], ['😂', '笑哭'], ['🥲', '苦涩'],
+  ['😄', '开心'], ['😊', '微笑'], ['🤣', '大笑'], ['🤭', '偷笑'],
+  ['🥹', '感动'], ['🥺', '委屈'], ['😭', '大哭'], ['🫠', '融化'],
+  ['🙃', '倒脸'], ['😮‍💨', '叹气'], ['🤔', '思考'], ['🫣', '偷看'],
+  ['😍', '喜欢'], ['🥰', '幸福'], ['😎', '酷'], ['🕊️', '白鸽'],
   ['🌸', '樱花'], ['📷', '相机'], ['🚴🏻‍♂️', '骑行'], ['🚲', '自行车'],
   ['🌿', '绿叶'], ['🪷', '莲花'], ['🌦️', '晴间雨'], ['✨', '闪光'],
   ['🌙', '月亮'], ['☕', '咖啡'], ['🤍', '白色爱心'], ['🫶', '比心'],
-  ['😄', '开心'], ['🥹', '感动'], ['😊', '微笑'], ['🕊️', '白鸽'],
 ] as const
 function insertEmoji(text: string) {
   if (props.disabled) return
@@ -143,11 +149,13 @@ function switchMode(next: typeof mode.value) {
       <EditorContent :editor="editor" class="rich-editor__surface" :class="{ 'is-empty': isEmpty }" />
     </div>
     <div v-if="mode === 'preview'" class="rich-editor__preview" aria-label="正文预览">
-      <PostRichBody v-if="chars" :body="postDocumentText(modelValue)" :document="modelValue"/>
+      <MomentBodyWidth v-if="chars" v-slot="{ width }">
+        <MomentBodyPreview :body="body" :document="modelValue" :width="width" />
+      </MomentBodyWidth>
       <p v-else>正文写好后，会在这里预览发布效果。</p>
     </div>
     <footer class="rich-editor__footer">
-      <span>可直接输入系统表情</span>
+      <span>{{ mode === 'write' ? '支持手机键盘直接输入表情' : '按当前屏幕下「关于我」的正文宽度预览' }}</span>
       <span :class="{ 'is-over-limit': chars > MAX_POST_BODY }">{{ chars.toLocaleString('zh-CN') }} / 10,000</span>
     </footer>
   </section>
@@ -209,10 +217,15 @@ button[aria-pressed='true'], button[aria-expanded='true'] {
 .rich-command--undo,.rich-command--redo,.rich-command--blockquote { font-size: 1.13rem; }
 .rich-editor__emoji-toggle { min-height: 2.15rem; padding: .2rem .65rem; font-size: .875rem; background: var(--editor-highlight); }
 .rich-editor__emoji {
-  display: flex; flex-wrap: wrap; gap: .2rem; padding: .55rem clamp(.75rem, 2.5vw, 1.35rem);
-  background: var(--editor-highlight); border-bottom: 1px solid var(--color-line);
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(2.35rem, 1fr)); gap: .16rem;
+  padding: .55rem clamp(.55rem, 2.5vw, 1.35rem);
+  background: color-mix(in srgb, var(--journal-honey, #e6af60) 10%, var(--color-surface));
+  border-bottom: 1px solid var(--color-line);
 }
-.rich-editor__emoji button { width: 2.25rem; height: 2.25rem; padding: 0; font-size: 1.2rem; }
+.rich-editor__emoji button, .rich-editor__emoji-toggle span {
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", emoji, sans-serif;
+}
+.rich-editor__emoji button { min-width: 0; height: 2.45rem; padding: 0; font-size: 1.3rem; line-height: 1; }
 .rich-editor__surface :deep(.tiptap), .rich-editor__preview {
   min-height: 15.5rem; padding: 1.25rem clamp(.9rem, 3.5vw, 1.65rem) 1.5rem;
   font-size: 1.05rem; line-height: 1.85; overflow-wrap: anywhere;
@@ -224,6 +237,7 @@ button[aria-pressed='true'], button[aria-expanded='true'] {
   position: absolute; pointer-events: none;
 }
 .rich-editor__preview > p { color: var(--color-muted); margin: 0; }
+.rich-editor__preview { padding-inline: clamp(.6rem, 2cqi, 1.4rem); }
 .rich-editor__footer {
   display: flex; flex-wrap: wrap; justify-content: space-between; gap: .35rem 1rem;
   padding: .6rem clamp(.75rem, 2.5vw, 1.35rem); border-top: 1px solid var(--color-line);
@@ -236,8 +250,6 @@ button[aria-pressed='true'], button[aria-expanded='true'] {
   .rich-editor__group button { min-width: 0; flex: 1; max-width: 2.5rem; }
   .rich-editor__tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: .42rem .45rem; gap: .35rem .25rem; }
   .rich-editor__emoji-toggle { justify-self: end; margin-right: .28rem; }
-  .rich-editor__emoji { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: .15rem; padding: .45rem; }
-  .rich-editor__emoji button { width: 100%; }
   .rich-editor__scene { right: 7.7rem; width: min(11rem, 100% - 12rem); }
   .rich-editor__modes button { padding-inline: .52rem; }
 }

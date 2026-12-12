@@ -1,14 +1,16 @@
 <script setup lang="ts">
 const galleryLink = inject('galleryLink', '/gallery')
+const route = useRoute()
 </script>
 
 <template>
   <header class="site-header">
     <NuxtLink class="site-brand" to="/" aria-label="摄影日志首页">
-      PHOTO<span>JOURNAL</span>
+      <UiJournalMark />PHOTO<span>JOURNAL</span>
     </NuxtLink>
 
     <nav class="site-nav" aria-label="主导航">
+      <UiLiquidIndicator :index="['/', '/gallery', '/about'].indexOf(route.path)" />
       <NuxtLink to="/">首页</NuxtLink>
       <NuxtLink :to="galleryLink">摄影集</NuxtLink>
       <NuxtLink to="/about">关于我</NuxtLink>

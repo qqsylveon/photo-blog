@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import JournalDoodle from '~/components/ui/JournalDoodle.vue'
 import type { AdminCategory, AdminPhoto } from '../../../shared/types/admin'
 import { useAdminPhotoPublication } from '~/composables/useAdminPhotoPublication'
 import { adminPhotoLibraryKey, useAdminPhotoUploads } from '~/composables/useAdminPhotoUploads'
 import PhotoDropzone from '~/components/admin/PhotoDropzone.vue'
+import JournalFilters from '~/components/admin/JournalFilters.vue'
 
 defineOptions({ name: 'AdminPhotoLibrary' })
 definePageMeta({ layout: 'admin', middleware: 'admin', keepalive: true, scrollToTop: false })
@@ -151,31 +153,73 @@ useAdminFeedback(message,error)
 </script>
 <template>
   <section>
-    <div class="admin-heading"><div><p class="admin-kicker">我的影像档案</p><h1>照片管理</h1><p class="admin-description">每张照片独立整理。一次可以上传多张，随后分别编辑或多选发布。</p></div></div>
+    <div class="admin-heading">
+      <div>
+        <h1>照片管理<JournalDoodle kind="camera" /></h1>
+        <p class="admin-description">一次上传多张照片，逐张编辑，或选好后一同发布。</p>
+      </div>
+    </div>
     <p v-if="error" role="alert" class="admin-error">{{ error }}</p>
-    <div class="admin-stats" role="group" aria-label="照片统计" :aria-busy="loadPending">
-      <span v-for="stat in statLabels" :key="stat.value" class="admin-photo-stat">
-        <strong v-if="stats">{{ stats[stat.value] }}</strong>
-        <span v-else-if="loadError" class="admin-count-unavailable" aria-label="暂不可用">—</span>
-        <span v-else class="skeleton-block admin-count-placeholder" aria-hidden="true"></span>
-        {{ stat.label }}
-      </span>
+    <div class="library-intake">
+      <PhotoDropzone ref="dropzone" :uploading="uploading" :busy="busy" @files="uploadFiles" />
+      <div class="admin-stats" role="group" aria-label="照片统计" :aria-busy="loadPending">
+        <span v-for="stat in statLabels" :key="stat.value" class="admin-photo-stat" :data-stat="stat.value">
+          <strong v-if="stats">{{ stats[stat.value] }}</strong>
+          <span v-else-if="loadError" class="admin-count-unavailable" aria-label="暂不可用">—</span>
+          <span v-else class="skeleton-block admin-count-placeholder" aria-hidden="true"></span>
+          <span>{{ stat.label }}</span>
+        </span>
+        <span class="library-meter" :class="{ 'has-photos': stats?.all }">
+          <span v-if="stats?.all" :style="{ width: (100 * stats.published / stats.all) + '%' }"></span>
+        </span>
+      </div>
     </div>
-    <PhotoDropzone ref="dropzone" :uploading="uploading" :busy="busy" @files="uploadFiles" />
-    <ul v-if="uploads.length" class="admin-upload-list" aria-label="照片上传队列"><li v-for="(item,index) in uploads" :key="index"><span>{{ item.file.name }}</span><span>{{ item.state }} {{ item.progress ? item.progress + '%' : '' }}</span><small v-if="item.error">{{ item.error }}</small><NuxtLink v-if="item.existingPhoto" :to="'/admin/photos/' + item.existingPhoto.id">查看已有照片：{{ item.existingPhoto.title }}（{{ item.existingPhoto.status === 'published' ? '已发布' : '草稿' }}）</NuxtLink><button v-if="item.state === '失败' && !uploading" class="admin-quiet" :disabled="busy" @click="uploadFiles([item.file])">重新上传</button></li></ul>
-    <div class="admin-status-filter" role="group" aria-label="按发布状态筛选">
-      <button v-for="option in statusFilters" :key="option.value" type="button" :disabled="busy" :aria-pressed="filter === option.value" @click="setFilter(option.value)">
-        {{ option.label }}
-      </button>
+    <ul v-if="uploads.length" class="admin-upload-list" aria-label="照片上传队列">
+      <li v-for="(item, index) in uploads" :key="index">
+        <span>{{ item.file.name }}</span>
+        <span :data-state="item.state">{{ item.state }} {{ item.progress ? item.progress + '%' : '' }}</span>
+        <small v-if="item.error">{{ item.error }}</small>
+        <NuxtLink v-if="item.existingPhoto" :to="'/admin/photos/' + item.existingPhoto.id">
+          查看已有照片：{{ item.existingPhoto.title }}（{{ item.existingPhoto.status === 'published' ? '已发布' : '草稿' }}）
+        </NuxtLink>
+        <button v-if="item.state === '失败' && !uploading" class="admin-quiet" :disabled="busy" @click="uploadFiles([item.file])">重新上传</button>
+      </li>
+    </ul>
+    <div class="library-heading">
+      <JournalFilters aria-label="按发布状态筛选" :options="statusFilters" :model-value="filter" :disabled="busy" @update:model-value="setFilter"/>
+      <p v-if="visiblePhotos.length" id="photo-sort-help" class="admin-meta">
+        <svg viewBox="0 0 16 20" width="14" height="18" fill="currentColor" aria-hidden="true">
+          <path d="M3 2h3v3H3zm7 0h3v3h-3zM3 9h3v3H3zm7 0h3v3h-3zM3 16h3v3H3zm7 0h3v3h-3z"/>
+        </svg>
+        拖动卡片调整顺序，松开后自动保存。
+        <span class="admin-sort-instructions">也可以聚焦卡片后，按向上或向下方向键调整前后顺序。</span>
+      </p>
     </div>
-    <fieldset class="admin-library-controls" :disabled="restricted">
-      <label class="admin-check"><input type="checkbox" :checked="allSelected" :disabled="!selectable.length" @change="selectAll">全选可用照片</label><span class="admin-meta">已选 {{ visibleSelection.length }} 张</span>
-      <button class="admin-primary" :disabled="!visibleSelection.length" @click="publishSelected">发布所选</button><button class="admin-secondary" :disabled="!visibleSelection.length" @click="apply({ status: 'draft' })">撤回所选</button>
-      <label class="admin-bulk-category">统一分类<select v-model="bulkCategory"><option value="">选择分类</option><option v-for="category in categories?.filter(item => item.active)" :key="category.slug" :value="category.slug">{{ category.name }}</option></select></label>
-      <button class="admin-secondary" :disabled="!visibleSelection.length || !bulkCategory" @click="apply({ categorySlugs: [bulkCategory] })">应用所选分类</button><button class="admin-quiet" :disabled="!visibleSelection.length" @click="apply({ status: 'deleted' })">移除所选</button>
+    <fieldset class="admin-library-controls" aria-label="批量操作" :disabled="restricted" :data-active="visibleSelection.length > 0">
+      <div class="library-selection">
+        <label class="admin-check">
+          <input type="checkbox" :checked="allSelected" :indeterminate="visibleSelection.length > 0 && !allSelected" :disabled="!selectable.length" @change="selectAll">
+          全选可用照片
+        </label>
+        <span class="admin-meta" aria-live="polite">已选 {{ visibleSelection.length }} 张</span>
+      </div>
+      <div class="library-filing">
+        <label class="admin-bulk-category">
+          <span class="admin-sort-instructions">统一分类</span>
+          <select v-model="bulkCategory" aria-label="统一分类">
+            <option value="">选择分类</option>
+            <option v-for="category in categories?.filter(item => item.active)" :key="category.slug" :value="category.slug">{{ category.name }}</option>
+          </select>
+        </label>
+        <button class="admin-secondary" :disabled="!visibleSelection.length || !bulkCategory" @click="apply({ categorySlugs: [bulkCategory] })">应用所选分类</button>
+      </div>
+      <div class="library-actions">
+        <button class="admin-quiet" :disabled="!visibleSelection.length" @click="apply({ status: 'deleted' })">移除所选</button>
+        <button class="admin-secondary" :disabled="!visibleSelection.length" @click="apply({ status: 'draft' })">撤回所选</button>
+        <button class="admin-primary" :disabled="!visibleSelection.length" @click="publishSelected">发布所选</button>
+      </div>
     </fieldset>
     <AdminPhotoPublicationProgress v-if="publication" :batch="publication" @dismiss="publication = null" />
-    <p v-if="visiblePhotos.length" id="photo-sort-help" class="admin-meta">拖动卡片调整当前列表的顺序，松开后自动保存。<span class="admin-sort-instructions">也可以聚焦卡片后，按向上或向下方向键调整前后顺序。</span></p>
     <UiSkeleton v-if="!photos && !loadError" variant="gallery" label="正在加载照片档案" :count="6"/>
     <UiEmptyState v-else-if="loadError" art="error" title="照片档案暂未加载。" description="照片仍然保留着，重新连接后即可继续整理。"><button class="admin-secondary" @click="refresh()">重新加载照片档案</button></UiEmptyState>
     <fieldset v-else-if="visiblePhotos.length" ref="library" class="admin-photo-grid admin-photo-library" :disabled="restricted" :aria-busy="busy || uploading">
@@ -199,16 +243,28 @@ useAdminFeedback(message,error)
         @drop.prevent="drop(index)"
       >
         <UiProgressiveImage v-if="photo.image" :src="photo.image.src" :alt="photo.image.alt" :width="photo.image.width" :height="photo.image.height"/>
-        <div v-else class="admin-photo-failed">{{ photo.error || '图片处理失败' }}<button class="admin-secondary" @click="retry(photo.id)">重试处理</button></div>
+        <div v-else class="admin-photo-failed">
+          {{ photo.error || '图片处理失败' }}
+          <button class="admin-secondary" @click="retry(photo.id)">重试处理</button>
+        </div>
+        <label class="admin-check library-pick">
+          <input v-model="selected" type="checkbox" :value="photo.id" :disabled="photo.processingStatus !== 'ready'" :aria-label="'选择照片：' + (photo.title || photo.id)">
+          <span v-if="selected.includes(photo.id)" class="admin-selection-label">已选择</span>
+        </label>
+        <span class="admin-photo-status" :data-status="photo.status">{{ photo.status === 'published' ? '已发布' : '草稿' }}</span>
         <div class="admin-photo-fields">
-          <label class="admin-check"><input v-model="selected" type="checkbox" :value="photo.id" :disabled="photo.processingStatus !== 'ready'" :aria-label="'选择照片：' + (photo.title || photo.id)"><span class="admin-selection-label">{{ selected.includes(photo.id) ? '已选择' : '选择' }}</span><span class="admin-photo-status" :data-status="photo.status">{{ photo.status === 'published' ? '已发布' : '草稿' }}</span></label>
-          <h2 :id="'admin-photo-title-' + photo.id">{{ photo.title || '未命名照片' }}</h2><p class="admin-meta">{{ photo.capturedOn }}<span v-if="photo.location"> · {{ photo.location }}</span></p>
+          <h2 :id="'admin-photo-title-' + photo.id">{{ photo.title || '未命名照片' }}</h2>
+          <p v-if="photo.capturedOn || photo.location" class="admin-meta">{{ [photo.capturedOn, photo.location].filter(Boolean).join(' · ') }}</p>
           <div v-if="photo.image && photo.image.width > 0 && photo.image.height > 0" class="admin-photo-dimensions">
             <span class="admin-photo-dimensions__frame" aria-hidden="true" :data-orientation="photoOrientation(photo.image)" />
             <span>{{ photo.image.width }} × {{ photo.image.height }} px</span>
             <span class="admin-photo-dimensions__orientation">{{ photoOrientation(photo.image) }}</span>
           </div>
-          <div class="admin-row-actions"><button class="admin-secondary" @click="navigateTo('/admin/photos/' + photo.id)"><UiIcon name="edit"/>编辑</button><a v-if="photo.status === 'published'" :href="'/gallery?photo=' + photo.id" target="_blank" rel="noopener" class="admin-action-link"><UiIcon name="eye"/>查看</a><button class="admin-quiet" @click="apply({status:'deleted'},[photo.id])"><UiIcon name="trash"/>移除</button></div>
+          <div class="admin-row-actions">
+            <button class="admin-secondary" @click="navigateTo('/admin/photos/' + photo.id)"><UiIcon name="edit"/>编辑</button>
+            <a v-if="photo.status === 'published'" :href="'/gallery?photo=' + photo.id" target="_blank" rel="noopener" class="admin-action-link"><UiIcon name="eye"/>查看</a>
+            <button class="admin-quiet" @click="apply({ status: 'deleted' }, [photo.id])"><UiIcon name="trash"/>移除</button>
+          </div>
         </div>
       </article>
     </fieldset>
@@ -222,57 +278,158 @@ useAdminFeedback(message,error)
 </template>
 
 <style scoped>
+.library-intake {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(18rem, 1fr);
+  gap: 1.2rem;
+}
+.library-intake .photo-dropzone { min-width: 0; gap: clamp(1rem, 2.7vw, 2.5rem); }
+.library-intake :deep(.upload-action) { white-space: nowrap; }
+.library-intake :deep(.upload-scene) { width: clamp(8rem, 13vw, 12rem); }
+.admin-stats {
+  --published: #75ac96;
+  --draft: var(--journal-honey, #ebb96c);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-content: center;
+  gap: 1.15rem .5rem;
+  margin: 0;
+  padding: 1.35rem;
+  border-radius: 1.6rem;
+  background: var(--color-surface);
+}
 .admin-photo-stat {
-  display: inline-flex;
+  display: grid;
+  justify-items: center;
   align-items: center;
-  gap: .45rem;
+  gap: .3rem;
   white-space: nowrap;
+  font-size: .87rem;
 }
-.admin-photo-stat strong { margin-right: 0; }
-.admin-count-placeholder,
-.admin-count-unavailable {
-  flex: 0 0 1.45rem;
-  height: 1.5rem;
+.admin-photo-stat strong {
+  margin: 0;
+  font-size: clamp(1.6rem, 2.4vw, 2.1rem);
+  font-weight: 550;
+  line-height: 1.25;
 }
-.admin-status-filter {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding: 4px;
-  margin-top: 1.5rem;
+.admin-photo-stat:not(:first-child) > span:last-child::before {
+  content: '';
+  display: inline-block;
+  width: .5rem;
+  height: .5rem;
+  border-radius: 50%;
+  margin-inline-end: .35rem;
+  vertical-align: .1rem;
+  background-color: var(--published);
+}
+.admin-photo-stat[data-stat="draft"] > span:last-child::before { background-color: var(--draft); }
+.admin-count-placeholder, .admin-count-unavailable { width: 2rem; height: 2rem; }
+.library-meter {
+  display: flex;
+  grid-column: 1 / -1;
+  height: .55rem;
+  margin-inline: .5rem;
+  overflow: hidden;
+  border-radius: 1rem;
+  background-color: var(--color-line);
+}
+.library-meter.has-photos { background-color: var(--draft); }
+.library-meter span { background-color: var(--published); }
+.admin-upload-list {
+  padding: .5rem 1.25rem;
+  max-height: 15rem;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  font-size: .9rem;
   border: 1px solid var(--color-line);
-  border-radius: 15px;
+  border-radius: 1rem;
   background: var(--glass-fill);
 }
-.admin-status-filter button {
-  min-height: 40px;
-  padding: 7px 16px;
-  border: 1px solid transparent;
-  border-radius: 11px;
-  color: var(--color-muted);
-  background: transparent;
-  cursor: pointer;
+.admin-upload-list li:last-child { border: none; }
+.admin-upload-list [data-state="完成"] { color: var(--ui-success); }
+.admin-upload-list small, .admin-upload-list [data-state="失败"] { color: var(--ui-danger); }
+.library-heading, .library-selection, .library-actions, .library-filing, #photo-sort-help {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .6rem;
 }
-.admin-status-filter button:hover,
-.admin-status-filter button[aria-pressed='true'] {
-  color: var(--color-text);
+.library-heading { justify-content: space-between; margin: 1.5rem 0 .85rem; }
+#photo-sort-help { margin: 0; font-size: .85rem; }
+.admin-library-controls {
+  justify-content: space-between;
+  margin: 0 0 1rem;
+  gap: .8rem;
+  padding: .9rem 1.15rem;
+  min-width: 0;
+  border-radius: 1.4rem;
 }
-.admin-status-filter button[aria-pressed='true'] {
-  border-color: var(--color-line);
+.admin-library-controls[data-active="true"] {
+  background-color: color-mix(in srgb, #88c3a8 12%, var(--color-surface));
+  border-color: color-mix(in srgb, #88c3a8 60%, var(--color-line));
+}
+.library-selection .admin-check { margin: 0; font-size: .93rem; }
+.library-selection .admin-meta { min-width: 4.9rem; font-variant-numeric: tabular-nums; }
+.library-selection input:indeterminate::before {
+  content: '';
+  position: absolute;
+  top: 45%;
+  inset-inline: 3px;
+  height: 2px;
+  background: var(--color-accent);
+}
+.library-filing { flex: 1; }
+.admin-bulk-category select { width: 10rem; min-height: 2.75rem; }
+.library-actions .admin-quiet { color: var(--ui-danger); }
+.admin-photo-library {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+  margin-top: 1.2rem;
+  min-width: 0;
+}
+.admin-photo-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: .5rem;
+  border-radius: 1.55rem;
   background: var(--color-surface);
-  box-shadow: inset 0 1px 0 var(--glass-edge);
-  font-weight: 600;
 }
-.admin-status-filter button:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
+.admin-photo-card > .progressive-image, .admin-photo-failed {
+  aspect-ratio: 1.35;
+  height: auto;
+  border-radius: 1.1rem;
 }
-.admin-library-controls { margin-top: .8rem; }
+.admin-photo-card :deep(.progressive-image img) { width: 100%; height: 100%; }
+.admin-photo-failed {
+  padding: 3.3rem 1rem 1rem;
+  align-content: center;
+  background: color-mix(in srgb, var(--ui-danger) 6%, var(--color-elevated));
+  overflow-wrap: anywhere;
+}
+.library-pick, .admin-photo-card > .admin-photo-status {
+  position: absolute;
+  top: 1.05rem;
+  margin: 0;
+  box-shadow: 0 2px 8px #172c2226;
+}
+.library-pick {
+  left: 1.05rem;
+  padding: .35rem;
+  background: var(--color-elevated);
+  border-radius: .75rem;
+}
+.admin-photo-card > .admin-photo-status { right: 1.05rem; }
+.library-pick .admin-selection-label { font-size: .78rem; padding-inline-end: .25rem; }
+.admin-photo-fields { display: flex; flex-direction: column; flex: 1; gap: .45rem; padding: .85rem .55rem .25rem; border: 0; }
+.admin-photo-fields .admin-meta { font-size: .84rem; overflow-wrap: anywhere; margin: 0; }
+.admin-photo-fields .admin-row-actions { margin-top: auto; padding-top: .5rem; gap: .3rem; }
+.admin-photo-fields .admin-row-actions > * { gap: .35rem; padding-inline: .55rem; font-size: .88rem; }
+.admin-photo-fields .admin-row-actions .admin-quiet { margin-left: auto; }
 .admin-photo-card[data-selectable='true'] { cursor: pointer; }
 .admin-photo-dimensions {
   display: inline-flex;
   align-items: center;
-  justify-self: start;
+  align-self: start;
   flex-wrap: wrap;
   gap: .22rem .5rem;
   border: 1px solid var(--color-line);
@@ -288,13 +445,31 @@ useAdminFeedback(message,error)
 .admin-photo-dimensions__frame[data-orientation='竖拍'] { width: .71em; height: 1em; }
 .admin-photo-dimensions__frame[data-orientation='方形'] { width: .83em; height: .83em; }
 .admin-photo-dimensions__orientation { border-inline-start: 1px solid var(--color-line); padding-inline-start: .5rem; }
+
+@media (max-width: 1060px) {
+  .library-intake { grid-template-columns: minmax(0, 1fr); gap: .8rem; }
+  .admin-stats { padding: .9rem; gap: .65rem; }
+  .admin-photo-stat { display: flex; flex-wrap: wrap; justify-content: center; gap: .4rem; }
+  .library-meter { margin-inline: 1rem; height: .35rem; }
+  .library-selection { width: 100%; justify-content: space-between; }
+}
+@media (max-width: 740px) {
+  .library-intake .photo-dropzone { display: grid; grid-template-columns: auto 1fr; gap: .65rem; padding: 1.25rem; }
+  .library-intake :deep(.upload-scene) { width: clamp(4.5rem, 22vw, 8rem); }
+  .library-intake :deep(.upload-copy) { text-align: left; }
+  .library-intake :deep(.upload-action) { grid-column: 1 / -1; width: 100%; padding-block: .6rem; }
+  .library-filing, .library-actions { width: 100%; flex-wrap: nowrap; }
+  .admin-bulk-category { flex: 1; min-width: 0; }
+  .admin-bulk-category select { width: 100%; min-width: 0; max-width: none; }
+  .library-actions button { flex: 1; padding-inline: .3rem; }
+}
 @media (max-width: 600px) {
-  .admin-stats {
-    gap: .65rem 1rem;
-    flex-wrap: wrap;
-  }
-  .admin-photo-stat { font-size: .875rem; }
-  .admin-photo-stat strong { font-size: 1.55rem; }
-  .admin-status-filter button { min-height: 44px; }
+  .admin-library-controls { padding: .85rem; }
+  .admin-stats { gap: .5rem; }
+  .library-heading { margin-top: 1rem; justify-content: center; }
+  .admin-photo-stat { flex-direction: column; }
+  .library-actions { gap: .25rem; }
+  .library-actions button { font-size: .85rem; }
+  .library-meter { margin-inline: .5rem; }
 }
 </style>

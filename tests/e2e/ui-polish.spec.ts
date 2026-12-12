@@ -56,7 +56,8 @@ test('reserves image space through delayed success and failure and preserves cat
   await page.unroute('**/api/public/gallery*')
   await page.route('**/api/public/gallery*',route=>route.fulfill({json:{items:[{...item,id:'failed-image',image:{...item.image,src:'/ui-failed.webp'}}],categories:[],nextCursor:null}}))
   await page.route('**/ui-failed.webp',route=>route.abort())
-  await page.locator('[data-category="all"]').click()
+  // A previously visited category retains its images. Exercise a new one.
+  await page.locator('[data-category="bike"]').click()
   await expect(page.locator('.progressive-image')).toHaveAttribute('data-image-state','error')
   await expect(page.getByText('图片暂未加载',{exact:true})).toBeVisible()
 })

@@ -90,6 +90,7 @@ test('plays the about rider and duration selected in admin site settings', async
     const picker = page.getByRole('combobox', { name: '转场动画', exact: true })
     const overlay = front.locator('[data-route-curtain]')
     for (const { variant, route, duration } of [
+      { variant: 'pelican-fast', route: '/', duration: 1300 },
       { variant: 'pelican', route: '/', duration: 1700 },
       { variant: 'cyclist', route: '/gallery', duration: 2200 },
     ]) {
@@ -114,8 +115,48 @@ test('plays the about rider and duration selected in admin site settings', async
     await expect(picker).toHaveValue('cyclist')
   } finally {
     await front.close()
-    await api.put('/api/admin/site-content', { data: { aboutRideVariant: original.aboutRideVariant ?? 'pelican' } })
+    await api.put('/api/admin/site-content', { data: { aboutRideVariant: original.aboutRideVariant } })
   }
+})
+
+test('keeps filters vertically fixed when scrolling over the liquid selector', async ({ page }) => {
+  await login(page)
+  const bar = page.getByRole('group', { name: '按发布状态筛选' })
+  await expect(bar).toBeVisible()
+  const offset = () => bar.evaluate(element => {
+    element.scrollTop = 100
+    const tab = element.querySelector('button')!.getBoundingClientRect()
+    const group = element.getBoundingClientRect()
+    return Math.abs(tab.top + tab.height / 2 - group.top - group.height / 2)
+  })
+  expect(await offset()).toBeLessThan(1)
+  await bar.getByRole('button', { name: '草稿' }).click()
+  expect(await offset()).toBeLessThan(1)
+})
+
+test('category picker uses the journal palette and retains native keyboard selection', async ({ page }) => {
+  await login(page)
+  const picker = page.getByRole('combobox', { name: '统一分类' })
+  await expect(picker.locator('option').nth(1)).toBeAttached()
+  await page.emulateMedia({colorScheme: 'dark'})
+  const supported = await page.evaluate(() => CSS.supports('appearance', 'base-select'))
+  if (supported) {
+    await expect(picker).toHaveCSS('appearance', 'base-select')
+    await picker.click()
+    await expect(page.locator('select:open')).toBeVisible()
+    const panel = await picker.evaluate(element => {
+      const style = getComputedStyle(element, '::picker(select)')
+      return [parseFloat(style.borderRadius), style.backgroundColor, getComputedStyle(element).backgroundColor]
+    })
+    expect(panel[0]).toBeGreaterThanOrEqual(14)
+    expect(panel[1]).not.toBe('rgba(0, 0, 0, 0)')
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Enter')
+    await expect(page.locator('select:open')).toHaveCount(0)
+  } else {
+    await picker.selectOption({ index: 1 })
+  }
+  await expect(picker).toHaveValue(await picker.locator('option').nth(1).getAttribute('value') || '')
 })
 
 test('saves the homepage quote scale and applies it on desktop and mobile', async ({ baseURL, browser, page }) => {
@@ -137,6 +178,8 @@ test('saves the homepage quote scale and applies it on desktop and mobile', asyn
     await page.getByRole('link', { name: '文案设置', exact: true }).click()
     const size = page.getByRole('combobox', { name: '首页引言字号', exact: true })
     await expect(size).toHaveValue('100')
+    const ornament = page.locator('.quote-preview-body .journal-sky svg').first()
+    expect((await ornament.boundingBox())!.width).toBeGreaterThan(30)
     await size.selectOption('120')
     await page.getByRole('button', { name: '保存网站文案', exact: true }).click()
     await expect(page.locator('.admin-toast')).toContainText('文案已保存')

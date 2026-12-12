@@ -1,10 +1,29 @@
 <script setup lang="ts">
-import { topicLabel } from '#shared/notebook'
+import JournalDoodle from '~/components/ui/JournalDoodle.vue'
+import { formatPostDate, topicLabel } from '#shared/notebook'
+import JournalFilters from '~/components/admin/JournalFilters.vue'
+import MomentBodyPreview from '~/components/notebook/MomentBodyPreview.vue'
+import MomentBodyWidth from '~/components/notebook/MomentBodyWidth.vue'
 import type { AdminPost } from '../../../../shared/types/notebook'
 defineOptions({ name: 'AdminPostLibrary' })
 definePageMeta({ layout: 'admin', middleware: 'admin', keepalive: true, scrollToTop: false })
 const { data: posts,pending:loadPending, refresh, error: loadError } = await useFetch<AdminPost[]>('/api/admin/posts',{key:'admin-posts',lazy:true})
 const message = ref(''), error = ref(''), pendingDelete = ref(''), busy = ref(false)
+const labels = { all: '全部', public: '公开', private: '私密', draft: '草稿' }
+type PostFilter = keyof typeof labels
+const filter = ref<PostFilter>('all')
+const postGroup = (post: AdminPost) => post.status === 'draft' ? 'draft' : post.visibility
+const options = computed(() => {
+  const counts = { all: posts.value?.length ?? 0, public: 0, private: 0, draft: 0 }
+  for (const post of posts.value ?? []) counts[postGroup(post)]++
+  return (Object.keys(labels) as PostFilter[]).map(value => ({ value, label: labels[value], count: counts[value] }))
+})
+const visiblePosts = computed(() => (posts.value ?? [])
+  .filter(post => filter.value === 'all' || filter.value === postGroup(post)))
+function chooseGroup(value: PostFilter) {
+  pendingDelete.value = ''
+  filter.value = value
+}
 onDeactivated(() => { pendingDelete.value = '' })
 async function remove(id: string) {
   busy.value = true; error.value = ''
@@ -15,21 +34,152 @@ async function remove(id: string) {
 useAdminFeedback(message,error)
 </script>
 <template>
-<section>
-  <div class="admin-heading"><div><h1>动态</h1><p class="admin-description">照片之外，也记下一些想说的话。公开动态展示在“关于我”，私密动态仅在这里保留。</p></div><NuxtLink to="/admin/posts/new" class="admin-primary"><UiIcon name="plus"/>写一条动态</NuxtLink></div>
-  <p v-if="error" role="alert" class="admin-error">{{ error }}</p>
-  <UiSkeleton v-if="loadPending&&!posts" variant="list" label="正在加载动态档案"/>
-  <UiEmptyState v-else-if="loadError" art="error" title="动态档案暂未加载。" description="重新加载，继续整理自己的记录。"><button class="admin-secondary" @click="refresh()">重新加载动态档案</button></UiEmptyState>
-  <div v-else-if="posts?.length" class="admin-moment-list">
-    <article v-for="post in posts" :key="post.id" class="admin-moment-item">
-      <img v-if="post.images[0]" :src="post.images[0].image.src" alt="" loading="lazy">
+  <section>
+    <div class="admin-heading">
       <div>
-        <div class="admin-row-actions"><span class="admin-photo-status" :data-status="post.status === 'draft' ? 'draft' : post.visibility === 'private' ? 'private' : 'published'">{{ post.status === 'draft' ? '草稿' : post.visibility === 'private' ? '私密' : '公开' }}</span><span class="admin-meta">{{ post.topicLabel || topicLabel(post.topic) }} · {{ post.viewCount }} 次浏览</span></div>
-        <h2>{{ post.title || post.body.slice(0, 32) || '图片动态' }}</h2><p class="admin-meta">{{ post.body.slice(0, 110) }}</p>
-        <div class="admin-row-actions"><NuxtLink :to="`/admin/posts/${post.id}`" class="admin-action-link"><UiIcon name="edit"/>编辑动态</NuxtLink><button v-if="pendingDelete !== post.id" class="admin-quiet" @click="pendingDelete = post.id"><UiIcon name="trash"/>移除</button><template v-else><span>确认移除此动态？</span><button class="admin-secondary" :disabled="busy" @click="remove(post.id)">确认移除</button><button class="admin-quiet" @click="pendingDelete = ''">取消</button></template></div>
+        <h1>动态<JournalDoodle kind="puppy" /></h1>
+        <p class="admin-description">公开的动态会出现在「关于我」，私密动态和草稿只留在这里。</p>
       </div>
-    </article>
-  </div>
-  <UiEmptyState v-else art="note" title="第一条记录，从此刻开始。" description="日常、骑行、器材或一句随想，都可以写在这里。"><NuxtLink to="/admin/posts/new" class="admin-secondary"><UiIcon name="edit"/>开始写一条</NuxtLink></UiEmptyState>
-</section>
+      <NuxtLink to="/admin/posts/new" class="admin-primary"><UiIcon name="plus"/>写一条动态</NuxtLink>
+    </div>
+    <p v-if="error" role="alert" class="admin-error">{{ error }}</p>
+    <UiSkeleton v-if="loadPending && !posts" variant="list" label="正在加载动态档案"/>
+    <UiEmptyState v-else-if="loadError" art="error" title="动态档案暂未加载。" description="重新加载，继续整理自己的记录。">
+      <button class="admin-secondary" @click="refresh()">重新加载动态档案</button>
+    </UiEmptyState>
+    <template v-else-if="posts?.length">
+      <JournalFilters aria-label="筛选动态" :model-value="filter" :options="options" :disabled="busy" @update:model-value="chooseGroup"/>
+      <MomentBodyWidth v-if="visiblePosts.length" v-slot="{ width }" class="admin-moment-list">
+        <article v-for="post in visiblePosts" :key="post.id" class="admin-moment-item" :data-post-id="post.id" :data-audience="postGroup(post)">
+          <header>
+            <span class="admin-photo-status" :data-status="postGroup(post) === 'public' ? 'published' : postGroup(post)">{{ labels[postGroup(post)] }}</span>
+            <span class="post-topic">{{ post.topicLabel || topicLabel(post.topic) }}</span>
+            <time v-if="post.updatedAt" :datetime="post.updatedAt">{{ formatPostDate(post.updatedAt) }}</time>
+          </header>
+          <div class="post-preview">
+            <h2 v-if="post.title || !post.body">{{ post.title || '图片动态' }}</h2>
+            <MomentBodyPreview v-if="post.body" :body="post.body" :document="post.bodyDoc" :width="width" />
+            <div v-if="post.images.length" class="post-strip">
+              <img v-for="asset in post.images.slice(0, 3)" :key="asset.id" :src="asset.image.src" alt="" loading="lazy">
+              <span v-if="post.images.length > 3">+{{ post.images.length - 3 }}</span>
+            </div>
+          </div>
+          <footer class="admin-row-actions">
+            <span class="post-views"><UiIcon name="eye"/>{{ post.viewCount }} 次浏览</span>
+            <template v-if="pendingDelete === post.id">
+              <span>确认移除此动态？</span>
+              <button class="admin-secondary" :disabled="busy" @click="remove(post.id)">确认移除</button>
+              <button class="admin-quiet" :disabled="busy" @click="pendingDelete = ''">取消</button>
+            </template>
+            <template v-else>
+              <button class="admin-quiet" :disabled="busy" @click="pendingDelete = post.id"><UiIcon name="trash"/>移除</button>
+              <NuxtLink :to="`/admin/posts/${post.id}`" class="admin-action-link"><UiIcon name="edit"/>编辑动态</NuxtLink>
+            </template>
+          </footer>
+        </article>
+      </MomentBodyWidth>
+      <UiEmptyState v-else art="note" :title="filter === 'draft' ? '还没有草稿。' : `还没有${labels[filter]}动态。`" description="切换到全部，看看其他记录。">
+        <button class="admin-secondary" @click="chooseGroup('all')">查看全部动态</button>
+      </UiEmptyState>
+    </template>
+    <UiEmptyState v-else art="note" title="第一条记录，从此刻开始。" description="日常、骑行、器材或一句随想，都可以写在这里。">
+      <NuxtLink to="/admin/posts/new" class="admin-secondary"><UiIcon name="edit"/>开始写一条</NuxtLink>
+    </UiEmptyState>
+  </section>
 </template>
+
+<style scoped>
+.admin-moment-list {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 1.25rem;
+  gap: clamp(1rem, 2vw, 1.5rem);
+}
+.admin-moment-item {
+  --bookmark: #81b8a5;
+  position: relative;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1.4rem 1.5rem 1rem;
+  border-radius: 1.65rem;
+  background: var(--color-surface);
+  min-width: 0;
+}
+.admin-moment-item[data-audience="draft"] { --bookmark: var(--journal-honey, #e6af61); }
+.admin-moment-item[data-audience="private"] { --bookmark: var(--journal-blossom, #df90a4); }
+.admin-moment-item::after {
+  content: '';
+  position: absolute;
+  inset: -1px 1.65rem auto auto;
+  width: 1.2rem;
+  height: 2.1rem;
+  background: var(--bookmark);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 78%, 0 100%);
+}
+.admin-moment-item header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .45rem .8rem;
+  padding-right: 2rem;
+  font-size: .86rem;
+  color: var(--color-muted);
+}
+.post-topic { overflow-wrap: anywhere; font-weight: 600; }
+.admin-moment-item time { margin-left: auto; font-size: .8rem; }
+.admin-photo-status[data-status="private"] {
+  background: color-mix(in srgb, var(--bookmark) 20%, var(--color-surface));
+  color: color-mix(in srgb, var(--color-text) 80%, #b54b75);
+}
+.post-preview { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: .75rem; }
+.post-preview h2 { margin: 0; font-size: 1.24rem; font-weight: 650; }
+.post-strip {
+  position: relative;
+  display: grid;
+  width: min(40%, 13rem);
+  grid-auto-flow: column;
+  grid-template-rows: minmax(0, 1fr);
+  grid-auto-columns: minmax(0, 1fr);
+  gap: .2rem;
+  aspect-ratio: 1.25;
+  border-radius: 1rem;
+  overflow: hidden;
+}
+.post-strip:has(img:nth-child(3)) { grid-template-rows: repeat(2, minmax(0, 1fr)); grid-template-columns: 1.35fr 1fr; }
+.post-strip img:first-child { grid-row: 1 / -1; }
+.post-strip img { display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: cover; }
+.post-strip span {
+  position: absolute;
+  inset: auto .25rem .25rem auto;
+  border-radius: .8rem;
+  background: #172721ab;
+  color: white;
+  padding: .2rem .45rem;
+  font-size: .78rem;
+}
+.admin-moment-item footer {
+  justify-content: flex-end;
+  padding-top: .75rem;
+  border-top: 1px solid var(--color-line);
+  margin-top: auto;
+}
+.post-views {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  margin-right: auto;
+  color: var(--color-muted);
+  font-size: .84rem;
+}
+@media (max-width: 940px) {
+  .admin-moment-list { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 560px) {
+  .admin-moment-item { padding: 1rem; }
+  .admin-moment-item time { margin: 0; }
+  .admin-moment-item header { gap: .5rem; }
+  .post-strip { width: 100%; aspect-ratio: 2.4; }
+  .post-strip:has(img:nth-child(3)) { grid-template-rows: minmax(0, 1fr); grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .admin-moment-item footer { gap: .25rem; }
+  .admin-moment-item footer :is(a, button) { padding-inline: .6rem; }
+}
+</style>
