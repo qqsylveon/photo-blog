@@ -297,7 +297,6 @@
   border-radius:999px; margin-right:.6rem; padding:.5rem 1rem; cursor:pointer;
 }
 .admin-form fieldset { border-radius:24px; }
-.admin-shell .admin-toast { border-radius:22px; }
 .admin-shell input[type=checkbox] { border-radius:7px; }
 .admin-shell input[type=checkbox]:checked { box-shadow:inset 0 1px 1px #ffffff33; }
 .admin-login { border:0; gap:1.5rem; padding:clamp(1rem,4vw,3rem); }

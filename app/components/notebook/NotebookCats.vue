@@ -32,8 +32,8 @@ onDeactivated(settle)
         </pattern>
       </defs>
     </svg>
-    <button class="day" :class="{ tussling }" type="button" aria-label="逗逗橘猫和狸花猫，看它们打闹"
-      title="点一点，看它俩打闹" @click="tussling = true">
+    <button class="day" :class="{ tussling }" type="button" aria-label="点一下试试？逗逗橘猫和狸花猫，看它们打闹"
+      @click="tussling = true">
       <span class="banter"><span>老吴~~哦~</span><wbr><span>内个内个内个~~</span></span>
       <svg :style="fur" viewBox="0 0 360 204" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <CatStandoff class="duel" />
@@ -69,6 +69,7 @@ onDeactivated(settle)
           </g>
         </g>
       </svg>
+      <span class="play-hint">点一下试试？😄</span>
     </button>
 
     <svg class="night" :style="fur" viewBox="0 0 360 162" fill="none" role="img" aria-label="橘猫伸着爪，狸花猫枕在它身边睡觉，吹着呼噜泡"
@@ -140,6 +141,13 @@ svg { display:block; width:100%; stroke:#392e2b; stroke-width:2.8; }
   background:none; cursor:pointer; touch-action:manipulation;
 }
 .day svg { overflow:visible; }
+.play-hint {
+  display:block; margin-top:.18rem; color:var(--color-muted);
+  font-size:clamp(.75rem,1vw,.875rem); line-height:1.5; letter-spacing:.04em;
+  text-align:center; white-space:nowrap; transition:color .2s, opacity .2s;
+}
+.day:is(:hover,:focus-visible) .play-hint { color:var(--color-accent); }
+.tussling .play-hint { opacity:0; }
 .night { position:absolute; inset:0; height:100%; }
 .banter {
   display:block; position:relative; width:fit-content; max-width:100%; margin:0 auto 3px;

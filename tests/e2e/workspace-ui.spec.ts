@@ -6,6 +6,35 @@ import { createWorkspaceLogin } from './helpers/workspace-login'
 const login = createWorkspaceLogin()
 test.use({actionTimeout:15000})
 
+test('notices pause for the keyboard and still dismiss after a paused message is replaced', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await login(page)
+  const order = page.getByRole('group', { name: '摄影集排序' })
+  await page.route('**/api/admin/settings', route => route.fulfill({ json: {} }))
+  await order.locator('[aria-pressed=false]').first().click()
+  const toast = page.locator('.admin-toast')
+  await expect(toast).toHaveAttribute('data-tone', 'success')
+  await expect(toast).toHaveAttribute('data-counting', 'true')
+  const close = toast.getByRole('button', { name: '关闭提示' })
+  await close.focus()
+  await expect(toast).toHaveAttribute('data-counting', 'false')
+  await expect(toast.locator('.notice-timer')).toHaveCSS('animation-play-state', 'paused')
+  await page.route('**/api/admin/settings', route => route.fulfill({ status: 503, json: {} }))
+  await order.locator('[aria-pressed=false]').first().evaluate(button => (button as HTMLButtonElement).click())
+  await expect(toast).toHaveAttribute('data-tone', 'error')
+  await expect(toast).toHaveAttribute('data-counting', 'true')
+  await expect(toast).toContainText('排序未保存')
+  await close.click()
+  await expect(toast).toHaveCount(0)
+  await page.setViewportSize({ width: 320, height: 680 })
+  await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'dark' })
+  await order.locator('[aria-pressed=false]').first().click()
+  await expect(toast).toHaveAttribute('data-counting', 'true')
+  expect(await toast.evaluate(el => el.getAnimations({ subtree: true }).length)).toBe(0)
+  expect(await toast.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth)).toBe(true)
+  await expect(toast).toHaveCount(0, { timeout: 6500 })
+})
+
 test('restores each workspace section on the first frame without refetching lists or photos', async ({ page }) => {
   const photos = Array.from({ length: 40 }, (_, index) => ({
     id: 'cache-' + index, title: '照片 ' + index, status: 'draft', processingStatus: 'ready',
@@ -29,7 +58,8 @@ test('restores each workspace section on the first frame without refetching list
   }))
   await page.route('**/api/admin/posts', route => route.fulfill({ json: posts }))
   await page.route('**/api/admin/categories', route => route.fulfill({ json: categories }))
-  await login(page)
+  // Log in through the form so the browser, not SSR, fetches the routed fixtures.
+  await createWorkspaceLogin()(page)
   await expect(page.locator('.admin-photo-card')).toHaveCount(photos.length)
   await page.getByRole('button', { name: '草稿', exact: true }).click()
   await scroll(1310)
