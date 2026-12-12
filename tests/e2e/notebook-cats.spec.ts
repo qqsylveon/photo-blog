@@ -1,4 +1,15 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Locator } from '@playwright/test'
+
+async function portraits(scene: Locator) {
+  return scene.locator('.cat-face').evaluateAll(faces => Object.fromEntries(faces.map(face => {
+    const outline = face.querySelector('.outline')!
+    return [face.getAttribute('data-coat'), {
+      shape: outline.getAttribute('d'),
+      texture: getComputedStyle(outline).fill,
+      ink: getComputedStyle(outline).stroke
+    }]
+  })))
+}
 
 test('the notebook cats play on tap, settle and sleep in the same space at night', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'no-preference' })
@@ -15,6 +26,22 @@ test('the notebook cats play on tap, settle and sleep in the same space at night
   const eyes = play.locator('.cat-eyes')
   await expect(eyes).toHaveCount(2)
   expect(await eyes.evaluateAll(nodes => nodes.flatMap(node => node.getAnimations({ subtree: true })).length)).toBe(0)
+  const awake = await portraits(play)
+  expect(awake.ginger.shape).not.toEqual(awake.tabby.shape)
+  expect(awake.ginger.texture).not.toEqual(awake.tabby.texture)
+  // Both cats arch above their heads. The tabby's near paw stays off the ground.
+  const poses = await play.locator('.duel > .ginger, .duel > .tabby').evaluateAll(cats => cats.map(cat => {
+    const body = cat.getBoundingClientRect()
+    const eyes = cat.querySelector('.cat-eyes')!.getBoundingClientRect()
+    const paw = cat.querySelector('.lifted-paw')?.getBoundingClientRect()
+    return {
+      gaze: (eyes.top + eyes.height / 2 - body.top) / body.height,
+      clearance: paw ? (body.bottom - paw.bottom) / body.height : 0
+    }
+  }))
+  expect(poses).toHaveLength(2)
+  expect(poses.every(pose => pose.gaze > .4)).toBe(true)
+  expect(poses[1]!.clearance).toBeGreaterThan(.04)
   const rect = await pair.boundingBox()
   expect(rect!.width).toBeGreaterThan(100)
   expect(await pair.evaluate(e => e.parentElement!.scrollWidth - e.parentElement!.clientWidth)).toBeLessThanOrEqual(1)
@@ -28,6 +55,7 @@ test('the notebook cats play on tap, settle and sleep in the same space at night
   await page.locator('[data-theme-choice="dark"]').click()
   await expect(play).toBeHidden()
   await expect(sleep).toBeVisible()
+  expect(await portraits(sleep)).toEqual(awake)
   expect(await pair.boundingBox()).toEqual(rect)
   expect(await sleep.locator('.bubble').count()).toBe(2)
   await expect.poll(() => sleep.locator('.bubble').first().evaluate(e => e.getAnimations().length)).toBeGreaterThan(0)

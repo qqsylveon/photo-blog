@@ -1,37 +1,42 @@
 <script setup lang="ts">
-defineProps<{ asleep?: boolean; lookingDown?: boolean }>()
+defineProps<{ coat: 'ginger' | 'tabby'; asleep?: boolean }>()
 </script>
 
 <template>
-  <g>
-    <path fill="var(--coat)" d="M-35-12Q-42-43-36-43Q-31-44-13-30Q0-34 12-30Q22-45 26-45Q31-45 34-15Q39-6 38 1L42 5L37 6L41 12L35 12C32 24 15 32 0 32C-19 32-32 24-36 14L-41 15L-38 9L-43 8L-38 3Q-39-5-35-12Z"/>
-    <path fill="#ffb3a4" stroke-width="1.3" d="M-32-19Q-36-36-34-37Q-31-38-21-28ZM18-28Q23-37 25-38Q27-37 29-21Z"/>
-    <g fill="var(--stripes)" stroke="none">
-      <path d="M-14-29Q-7-16-6-29L-9-30ZM-4-31Q1-9 5-31ZM9-30Q9-15 15-29ZM-37-6Q-18-1-37 0ZM-36 4Q-19 6-35 9ZM37-6Q23-1 37 0ZM35 4Q21 5 34 9Z"/>
-      <path class="tabby-mark" d="M-23-25Q-13-27-3-18L1-15L6-20Q14-27 23-25Q14-23 11-18Q6-12 2-11Q-3-11-10-19Z"/>
-    </g>
-    <path fill="var(--bib)" stroke="none" d="M-30 15Q-28 6-13 11C-3 14-4 3 1 3C6 3 6 13 15 11Q29 7 31 15Q21 31 0 31Q-20 31-30 15Z"/>
-    <g v-if="asleep" stroke-width="3.2">
-      <path d="M-26 0Q-19 9-10 2M10 2Q18 9 26 0"/>
-      <path d="M-25-6l5-2M20-8l5 2" stroke="var(--stripes)" stroke-width="2.5"/>
-    </g>
-    <!-- The whole cat is mirrored, so both gazes stay locked on the other face. -->
-    <g v-else class="cat-eyes">
-      <g v-for="x in [-14,14]" :key="x" :transform="'translate('+x+' -1) rotate('+(x<0?-13:13)+')'">
-        <ellipse rx="10.3" ry="12.4" fill="#fffef9" stroke-width="2"/>
-        <g :transform="lookingDown ? 'translate(4.6 1.3)' : 'translate(4.6 -1.8)'" stroke="none">
-          <ellipse rx="4.9" ry="6.4" fill="#312833"/>
-          <circle cx="1.1" cy="-2.2" r="1.6" fill="#fff"/>
+  <!-- Each cat keeps its silhouette, markings and muzzle in both scenes. -->
+  <g class="cat-face" :data-coat="coat" fill="none">
+    <template v-if="coat === 'ginger'">
+      <path class="outline" fill="var(--coat)" d="M-33 10C-55-12-33-24-19-22L-14-41L-8-29Q9-29 24-21L34-27L30-9C49 5 42 15 28 19Q20 29 2 28Q-20 29-33 10Z"/>
+      <path fill="var(--bib)" stroke="none" d="M-18-22l4-14 5 11Zm41 4 9-6-4 13ZM-24 18Q-14 22-2 13Q1 11 5 15Q12 21 26 18C20 29-12 31-24 18Z"/>
+      <path stroke="var(--stripes)" stroke-width="4" d="M-4-26l-3 8M5-25l-2 6M-37-7l6 1M-37 0l4 1"/>
+      <path v-if="asleep" stroke-width="3.1" d="M-29 6Q-21 17-8 10M8 12Q18 21 27 11"/>
+      <g v-else class="cat-eyes" fill="#fffdf7">
+        <path d="M-30-4Q-18 2-2 10C-6 29-43 28-30-4ZM3 12Q16 10 26 7C37 36 7 32 3 12Z"/>
+        <g fill="#302728" stroke="none">
+          <circle cx="-12" cy="9" r="4.7"/><circle cx="18" cy="12" r="4.3"/>
         </g>
       </g>
-      <path d="M-10-17l3 3M8-14l3-3" stroke-width="2.2"/>
-    </g>
-    <path d="M-29 11l5 1M24 12l5-1" stroke="#ef9486" stroke-width="4"/>
-    <path fill="#e98785" stroke-width="1.7" d="M-3 11Q0 9 4 11Q5 12 1 15Q-4 13-3 11Z"/>
-    <path stroke-width="1.8" d="M1 15v2Q-4 23-8 17M1 17Q5 23 10 17"/>
-    <g stroke-width="1.4">
-      <path d="M-22 13Q-34 12-46 15M-21 17Q-32 18-40 24M22 13Q33 12 39 16M21 17Q30 18 36 23"/>
-      <path d="M-15 13h.3m3 2h.3M12 14h.3m3-2h.3"/>
-    </g>
+      <path d="M-10 20q1 8 10 1q4 6 11 2"/>
+    </template>
+    <template v-else>
+      <path class="outline" fill="var(--coat)" d="M-33-12Q-36-19-26-26L-17-25Q-4-33 13-26Q27-31 39-30Q36-19 26-13C44 4 32 24 9 26Q-4 34-21 25C-38 19-45 4-33-12Z"/>
+      <path fill="var(--bib)" stroke="none" d="M-31-15l6-8 5 1ZM14-20l21-7-11 12ZM-31 16Q-22 19-14 13Q-10 10-6 14Q6 21 18 16C15 29-14 35-31 16Z"/>
+      <path stroke="var(--stripes)" stroke-width="4.2" d="M-15-23l5 10 5-7 6 6 4-11M29-3l-7 3M29 5l-6 3"/>
+      <g v-if="asleep">
+        <path stroke-width="3.1" d="M-31 9Q-24 18-16 10M-3 10Q9 15 15 2"/>
+        <path d="M-20 21q4 6 10-1q6 5 10-2"/>
+      </g>
+      <g v-else>
+        <g class="cat-eyes" fill="#fffdf7">
+          <path d="M-35 2Q-25 3-14 9C-18 25-39 23-35 2ZM-8 8Q6 0 16-6C27 15-1 24-8 8Z"/>
+          <g fill="#302728" stroke="none">
+            <circle cx="-29" cy="8" r="4.2"/><circle cx="1" cy="7" r="4.7"/>
+          </g>
+        </g>
+        <path fill="#503632" d="M-13 21Q-7 20-2 17Q0 33-9 30Q-12 29-13 21Z"/>
+        <path fill="#ef9381" stroke="none" d="M-11 26Q-9 24-5 25Q-7 32-11 26Z"/>
+        <path d="M-19 20q4 5 9-2q5 4 10-2"/>
+      </g>
+    </template>
   </g>
 </template>
