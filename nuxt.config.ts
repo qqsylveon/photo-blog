@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module'
+import { dirname, resolve } from 'node:path'
 import { homeEntryBootstrap } from './app/utils/home-entry'
 import { ambientPreferenceBootstrap } from './app/utils/ambient-preference'
 
@@ -11,8 +12,11 @@ export default defineNuxtConfig({
   css: ['~/assets/css/main.css', '~/assets/css/admin.css', '~/assets/css/notebook.css', '~/assets/css/workspace-ui.css', '~/assets/css/journal.css'],
   devtools: { enabled: false },
   runtimeConfig: { public: { icpNumber: '' } },
-  // The worker loads the decoder at runtime. Trace its entry file when packaging Nitro.
-  nitro: { externals: { traceInclude: [require.resolve('heic-decode')] } },
+  // The decoder worker and offline EXIF lookup need these files in the ECS bundle.
+  nitro: { externals: { traceInclude: [
+    require.resolve('heic-decode'),
+    resolve(dirname(require.resolve('@geotoolcn/core')), '../data/china.full.gtc')
+  ] } },
   routeRules: { '/stories/**': { redirect: '/gallery' }, '/admin/stories/**': { redirect: '/admin' } },
   vite: {
     cacheDir: process.env.JOURNAL_BUILD_DIR ? `${process.env.JOURNAL_BUILD_DIR}/vite-cache` : 'node_modules/.cache/vite',

@@ -176,6 +176,37 @@ describe('gallery category continuity', () => {
     wrapper.unmount()
   })
 
+  it('opens immediately and keeps the chosen photo when the rest of the filmstrip arrives', async () => {
+    const repo = createFixtureContentRepository()
+    const first = await repo.listGallery({ limit: 2 })
+    let resolve!: (context: PhotoContext) => void
+    const delayed = new Promise<PhotoContext>(done => { resolve = done })
+    const { wrapper, lightbox } = await openGallery(first, async () => first, () => delayed)
+    await wrapper.get('[data-photo-id="winter-1"]').trigger('click')
+    expect(lightbox.context.value?.photo.id).toBe('winter-1')
+    expect(lightbox.loading.value).toBe(true)
+    lightbox.navigatePhoto('winter-2')
+    resolve((await repo.getPhotoContext('winter-1'))!)
+    await flushPromises()
+    expect(lightbox.context.value?.photo.id).toBe('winter-2')
+    expect(lightbox.context.value?.index).toBe(1)
+    expect(lightbox.context.value?.siblings).toHaveLength(5)
+    lightbox.closePhoto()
+    wrapper.unmount()
+  })
+
+  it('keeps the grid photos usable when the optional full context fails', async () => {
+    const first = await createFixtureContentRepository().listGallery({ limit: 2 })
+    const { wrapper, lightbox } = await openGallery(first, async () => first, async () => { throw new Error('offline') })
+    await wrapper.get('[data-photo-id="winter-1"]').trigger('click')
+    await flushPromises()
+    expect(lightbox.isOpen.value).toBe(true)
+    expect(lightbox.loading.value).toBe(false)
+    lightbox.navigatePhoto('winter-2')
+    expect(lightbox.context.value?.photo.id).toBe('winter-2')
+    wrapper.unmount()
+  })
+
   it('does not open a delayed photo after leaving and returning to its category', async () => {
     const repo = createFixtureContentRepository()
     const first = await repo.listGallery({ limit: 1 })

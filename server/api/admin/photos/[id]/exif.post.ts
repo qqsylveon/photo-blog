@@ -1,7 +1,7 @@
 import { getJournalStore } from '../../../../db/journal-store'
 import { limitRequests } from '../../../../auth/request-policy'
 import { readPhotoUpload } from '../../../../media/read-photo-upload'
-import { extractPhotoExif, readPhotoMetadata } from '../../../../media/photo-source'
+import { extractPhotoExif, extractPhotoRegion, readPhotoMetadata } from '../../../../media/photo-source'
 import { serializeMediaMutation } from '../../../../media/media-mutation'
 
 export default defineEventHandler(async event => {
@@ -16,10 +16,10 @@ export default defineEventHandler(async event => {
     const metadata = await readPhotoMetadata(input).catch(() => {
       throw createError({ statusCode: 422, statusMessage: '无法读取文件，请选择这张照片的静态原图' })
     })
-    const exif = await extractPhotoExif(input, metadata)
-    if (!Object.keys(exif).length) {
+    const [exif, region] = await Promise.all([extractPhotoExif(input, metadata), extractPhotoRegion(input, metadata)])
+    if (!Object.keys(exif).length && !region) {
       throw createError({ statusCode: 422, statusMessage: '这份文件没有可导入的拍摄参数，请选择保留 EXIF 的原图' })
     }
-    return { exif: store.updatePhotoExif(id, exif) }
+    return store.updatePhotoExif(id, exif, region)
   })
 })

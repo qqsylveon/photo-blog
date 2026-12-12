@@ -1,5 +1,13 @@
 import type { GalleryPhoto } from '~/types/content'
 
+export const galleryOrderKey = 'photo-journal:gallery-order-changed'
+
+export function announceGalleryOrder() {
+  // Only send an invalidation. The public tab fetches its own published list.
+  try { localStorage.setItem(galleryOrderKey, String(Date.now())) }
+  catch { /* Saving on the server works even if local storage is disabled. */ }
+}
+
 // Some cameras include the make at the start of the model as well.
 export const cameraLabel = (camera?: string) => camera?.trim().replace(/^(\S+)\s+\1(?=\s|$)/i, '$1')
 

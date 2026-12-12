@@ -4,7 +4,7 @@ import Icon from '../ui/Icon.vue'
 
 import type { PublicExif } from '~/types/content'
 import { cameraLabel } from '~/utils/gallery'
-import { formatCaptureTime } from '~/utils/capture-time'
+import { formatCaptureTime } from '#shared/capture-time'
 
 const props = defineProps<{ exif: PublicExif }>()
 const number = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 3, useGrouping: false })

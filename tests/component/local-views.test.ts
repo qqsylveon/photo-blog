@@ -3,6 +3,7 @@ import { mount } from '@vue/test-utils'
 import { nextTick, onBeforeUnmount, onMounted, ref, computed, watch } from 'vue'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import ViewPreference from '../../app/components/admin/ViewPreference.vue'
+import { excludeLocalViews, initializeAdminViewPreference } from '../../app/utils/view-preference'
 import MomentCard from '../../app/components/notebook/MomentCard.vue'
 import PhotoLightbox from '../../app/components/gallery/PhotoLightbox.vue'
 import { createFixtureContentRepository } from '../../server/repositories/fixture-content-repository'
@@ -21,8 +22,12 @@ afterEach(() => {
 
 it('remembers the browser switch and skips both view requests without changing displayed totals', async () => {
   const context = (await createFixtureContentRepository().getPhotoContext('winter-1'))!
+  expect(excludeLocalViews()).toBe(false)
+  initializeAdminViewPreference()
+  expect(excludeLocalViews()).toBe(true)
   const settings = mount(ViewPreference)
-  await settings.get('button').trigger('click')
+  await nextTick()
+  expect(settings.get('button').attributes('aria-checked')).toBe('true')
   settings.unmount()
   const toggle = mount(ViewPreference)
   await nextTick()
@@ -51,6 +56,8 @@ it('remembers the browser switch and skips both view requests without changing d
   expect($fetch).not.toHaveBeenCalled()
 
   await toggle.get('button').trigger('click')
+  initializeAdminViewPreference()
+  expect(excludeLocalViews()).toBe(false)
   await image.trigger('load')
   await moment.setProps({ readable: false })
   await moment.setProps({ readable: true })

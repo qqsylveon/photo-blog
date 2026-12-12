@@ -13,6 +13,62 @@ const store = () => { const db = new JournalStore(':memory:', false); stores.pus
 const asset = (id: string) => ({ id, processingStatus: 'ready' as const, originalKey: `${id}.original`, image: { src: `/media/${id}/1280.webp`, srcset: '', width: 800, height: 1200, alt: id }, exif: { camera: 'SONY', capturedAt: '2026-08-19T12:37:12+08:00' } })
 
 describe('independent photos', () => {
+  it('syncs only identified EXIF fields and keeps an address within the same district', () => {
+    const db = store()
+    db.createPhoto(asset('a'))
+    db.updatePhoto('a', { capturedOn: '2026-12-09', location: '浙江省杭州市西湖区 动物园', status: 'published' })
+    db.updatePhotoExif('a', { iso: 100 })
+    expect(db.getPhoto('a')).toMatchObject({ capturedOn: '2026-12-09', location: '浙江省杭州市西湖区 动物园' })
+    db.updatePhotoExif('a', { capturedAt: '2025-02-28T16:52:00+08:00' }, '浙江省 杭州市 西湖区')
+    expect(db.publicPhotos()[0]).toMatchObject({
+      capturedOn: '2025-02-28', location: '浙江省杭州市西湖区 动物园', exif: { camera: 'SONY', iso: 100 }
+    })
+    db.updatePhotoExif('a', {}, '浙江省 杭州市 滨江区')
+    expect(db.publicPhotos()[0]).toMatchObject({ capturedOn: '2025-02-28', location: '浙江省 杭州市 滨江区' })
+  })
+
+  it('orders every category before pagination and uses the same order in the viewer', async () => {
+    const db = store()
+    const repo = createSqliteContentRepository(db)
+    for (const [id, date, categorySlugs] of [
+      ['morning', '2026-10-19T09:00:01+08:00', ['nature', 'portrait']],
+      ['night', '2026-10-18T19:00:00Z', ['nature']],
+      ['later', '2026-10-19T09:00:02+08:00', ['nature']],
+      ['same', '2026-10-19T09:00:02+08:00', ['nature']],
+      ['edited', '2026-11-01T08:00:00', ['portrait']],
+      ['undetailed', '', ['nature', 'portrait']]
+    ] as const) {
+      db.createPhoto({ ...asset(id), exif: date ? { capturedAt: date } : {} })
+      db.updatePhoto(id, { status: 'published', categorySlugs })
+    }
+    db.updatePhoto('edited', { capturedOn: '2026-09-30' })
+    db.updatePhoto('undetailed', { capturedOn: '2026-10-18' })
+    const manual = ['morning', 'edited', 'same', 'later', 'night', 'undetailed']
+    db.reorderPhotos(manual)
+    expect(db.getSettings().galleryOrder).toBe('newest')
+    const check = async (category: string | undefined, ids: string[]) => {
+      const first = await repo.listGallery({ category, limit: 2 })
+      const rest = await repo.listGallery({ category, cursor: first.nextCursor!, limit: 20 })
+      expect([...first.items, ...rest.items].map(p => p.id)).toEqual(ids)
+      expect(rest.nextCursor).toBeNull()
+      const detail = await repo.getPhotoContext(ids[2]!, category)
+      expect(detail?.index).toBe(2)
+      expect(detail?.siblings.map(p => p.id)).toEqual(ids)
+    }
+    await check(undefined, ['same', 'later', 'morning', 'night', 'undetailed', 'edited'])
+    await check('nature', ['same', 'later', 'morning', 'night', 'undetailed'])
+    await check('portrait', ['morning', 'undetailed', 'edited'])
+    db.updateSettings({ galleryOrder: 'oldest' })
+    db.updateSettings({ featuredPhotoIds: ['later', 'edited'] })
+    expect(() => db.updateSettings({ galleryOrder: 'publish-date' })).toThrow()
+    await check(undefined, ['edited', 'undetailed', 'night', 'morning', 'same', 'later'])
+    await check('nature', ['undetailed', 'night', 'morning', 'same', 'later'])
+    await check('portrait', ['edited', 'undetailed', 'morning'])
+    db.updateSettings({ galleryOrder: 'manual' })
+    await check(undefined, manual)
+    expect(db.featuredPhotos(4).map(p => p.id)).toEqual(['later', 'edited'])
+  })
+
   it('keeps the category name verbatim when saving and publishing a photo with emoji', async () => {
     const db = store()
     const category = { slug: 'portraits', name: '酷酷的 🚴🏻‍♂️ 🚲 📷 🌸' }

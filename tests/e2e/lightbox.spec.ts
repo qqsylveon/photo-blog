@@ -65,9 +65,10 @@ test('opens from a deep gallery position and restores focus and scroll', async (
   await expect(card).toBeEnabled()
   await card.evaluate(element => element.scrollIntoView({ block: 'center' }))
   await expect(card).toBeInViewport({ ratio: 0.8 })
+  // Read the offset before the viewer's synchronous click handler locks the body.
   await card.evaluate(element => element.addEventListener('click', () => {
     element.setAttribute('data-click-scroll', String(window.scrollY))
-  }, { once: true }))
+  }, { once: true, capture: true }))
 
   const detailResponse = page.waitForResponse(response => response.url().includes('/api/public/photos/river-1'))
   await card.click()

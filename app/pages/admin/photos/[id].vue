@@ -37,14 +37,17 @@ async function importExif(event: Event) {
   }
   pendingAction.value = 'exif'
   try {
-    const result = await $fetch<{ exif: PublicExif }>('/api/admin/photos/' + id + '/exif', {
+    const result = await $fetch<{ exif: PublicExif; capturedOn?: string; location?: string }>('/api/admin/photos/' + id + '/exif', {
       method: 'POST',
       headers: { 'Content-Type': 'application/octet-stream' },
       body: file,
     })
     photo.value.exif = result.exif
-    await refreshNuxtData(adminPhotoLibraryKey)
-    message.value = '拍摄信息已更新'
+    if (result.capturedOn) savedCapturedOn = photo.value.capturedOn = result.capturedOn
+    if (result.location) savedLocation = photo.value.location = result.location
+    await refreshNuxtData([adminPhotoLibraryKey, 'admin-settings'])
+    const missing = [!result.capturedOn && '日期', !result.location && '地点'].filter(Boolean)
+    message.value = missing.length ? '拍摄信息已更新，未识别到的' + missing.join('、') + '保持不变' : '拍摄信息已更新，日期和地点已同步'
   } catch (cause) {
     error.value = (cause as { data?: { statusMessage?: string } }).data?.statusMessage || '导入拍摄信息失败，请重试'
   } finally {
@@ -120,7 +123,7 @@ useAdminFeedback(message,error)
                 <Icon name="upload"/>{{ pendingAction === 'exif' ? '正在读取拍摄信息…' : '从原图导入 EXIF' }}
                 <input type="file" aria-label="从原图导入 EXIF" :accept="PHOTO_ACCEPT" @change="importExif">
               </label>
-              <small>从原图补充参数，保留现有照片和手填内容。</small>
+              <small>导入会直接更新拍摄参数、日期和可识别的省市区。已发布照片的地点也会公开，不展示经纬度。</small>
             </fieldset>
           </section>
         </div>

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Settings from '../../app/pages/admin/settings.vue'
 import Categories from '../../app/pages/admin/categories.vue'
 import UiCategoryLabel from '../../app/components/ui/CategoryLabel.vue'
+import UiProgressiveImage from '../../app/components/ui/ProgressiveImage.vue'
 import { defaultSiteCopy } from '../../shared/notebook'
 import type { AdminCategory } from '../../shared/types/admin'
 
@@ -13,7 +14,7 @@ async function openPage(page: Component) {
   const wrapper = mount({ render: () => h(Suspense, null, { default: () => h(page) }) }, {
     attachTo: document.body,
     global: {
-      components: { UiCategoryLabel },
+      components: { UiCategoryLabel, UiProgressiveImage },
       stubs: { UiIcon: true, UiEmptyState: true, UiSkeleton: true, NotebookCardOrnament: true }
     }
   })

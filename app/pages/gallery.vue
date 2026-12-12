@@ -1,22 +1,16 @@
 <script setup lang="ts">
 import JournalDoodle from '~/components/ui/JournalDoodle.vue'
-import { shallowReactive } from 'vue'
+import { onBeforeUnmount, shallowReactive } from 'vue'
 import type { Category, GalleryPage, GalleryPhoto, PhotoContext } from '~/types/content'
-import { mergeGalleryItems } from '~/utils/gallery'
+import { galleryOrderKey, mergeGalleryItems } from '~/utils/gallery'
 
 definePageMeta({ keepalive: true, scrollToTop: false })
 const route = useRoute()
 const pageSize = 24
 const activeCategory = computed(() => typeof route.query.category === 'string' ? route.query.category || undefined : undefined)
-let categoryVisit = 0
-const lightbox = usePhotoLightbox(async id => {
-  const visit = categoryVisit
-  const context = await $fetch<PhotoContext>(`/api/public/photos/${encodeURIComponent(id)}`, {
-    query: { category: activeCategory.value }
-  })
-  if (visit !== categoryVisit) throw new Error('Gallery category changed')
-  return context
-})
+const lightbox = usePhotoLightbox((id, signal) => $fetch<PhotoContext>(`/api/public/photos/${encodeURIComponent(id)}`, {
+  query: { category: activeCategory.value }, signal
+}))
 const lightboxOpen = lightbox.isOpen
 const lightboxContext = lightbox.context
 const lightboxOriginScrollY = lightbox.originScrollY
@@ -76,7 +70,7 @@ async function loadFirstPage(target: Feed) {
 }
 
 watch(activeCategory, category => {
-  categoryVisit++
+  lightbox.reset()
   const cached = feeds.get(category)
   if (cached) {
     feed.value = cached
@@ -99,9 +93,34 @@ watch(lightboxContext, context => {
   target.nextCursor = context.siblings.length > end ? context.siblings[end - 1]!.id : null
 })
 
+// Sorting in a second tab invalidates every category cursor. Keep the current
+// grid visible until the new first page arrives and never reorder an open viewer.
+const orderRevision = ref(0)
+let appliedRevision = 0
+function orderChanged(event: StorageEvent) {
+  if (event.key === galleryOrderKey) orderRevision.value++
+}
+watch([orderRevision, lightboxOpen, activeCategory], async ([revision, open, category], _, cleanup) => {
+  if (open || revision === appliedRevision) return
+  let stale = false
+  cleanup(() => { stale = true })
+  try {
+    const page = await fetchPage(category)
+    if (stale) return
+    const next = createFeed(category)
+    feeds.clear()
+    feeds.set(category, next)
+    feed.value = next
+    receiveFirstPage(next, page)
+    appliedRevision = revision
+  } catch { /* Keep the last usable grid during a connection failure. */ }
+})
+
 onMounted(() => {
   galleryReady.value = true
+  window.addEventListener('storage', orderChanged)
 })
+onBeforeUnmount(() => window.removeEventListener('storage', orderChanged))
 
 async function loadMore() {
   const target = feed.value
@@ -150,7 +169,7 @@ useSeoMeta({
       :items="feed.photos"
       :filtered="Boolean(activeCategory)"
       :interactive="galleryReady"
-      @select="lightbox.openPhoto"
+      @select="lightbox.openPhoto($event, feed.photos)"
     />
 
     <UiSkeleton v-if="feed.loadingMore" variant="gallery" label="正在加载更多照片" :count="3"/>

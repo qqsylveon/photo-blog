@@ -21,7 +21,7 @@ test('keeps the photo selection button in place while hovering the upload box', 
   expect(await action.boundingBox()).toEqual(restingPosition)
 })
 
-test('imports phone EXIF into a published photo without replacing its image or edited fields', async ({ page, request }) => {
+test('syncs imported dates and regions without replacing the photo or unrelated edits', async ({ page, request }) => {
   await login(page)
   const api = page.request
   const background = '#' + randomBytes(3).toString('hex')
@@ -47,13 +47,25 @@ test('imports phone EXIF into a published photo without replacing its image or e
     const endpoint = '/api/public/photos/' + id
     const { photo } = await (await request.get(endpoint)).json()
     expect(photo).toMatchObject({
-      id, capturedOn: '2025-03-01', location: '手动填写的地点',
+      id, capturedOn: '2025-02-28', location: '手动填写的地点',
       exif: { camera: 'Apple iPhone 15 Pro Max', capturedAt: '2025-02-28T18:06:00+08:00', iso: 640 },
       image: { src: before.image.src, width: 73, height: 51 },
     })
     expect(photo.exif).not.toHaveProperty('GPSLatitude')
+    await expect(page.locator('input[type=date]')).toHaveValue('2025-02-28')
     expect((await api.post(path + '/exif', { data: original })).status()).toBe(422)
     expect((await (await request.get(endpoint)).json()).photo).toEqual(photo)
+    const withGps = await sharp(original).withExif({
+      IFD2: { DateTimeOriginal: '2024:11:28 19:20:38' },
+      IFD3: { GPSLatitudeRef: 'N', GPSLatitude: '30/1 15/1 18/1', GPSLongitudeRef: 'E', GPSLongitude: '120/1 7/1 48/1' }
+    }).jpeg().toBuffer()
+    await page.getByLabel('从原图导入 EXIF').setInputFiles({ name: 'original.jpg', mimeType: 'image/jpeg', buffer: withGps })
+    await expect(page.getByLabel('区县')).toHaveValue('330106')
+    await expect(page.locator('input[type=date]')).toHaveValue('2024-11-28')
+    await expect(page.getByLabel('照片标题')).toHaveValue('仍在编辑的标题')
+    const synced = await (await request.get(endpoint)).json()
+    expect(synced.photo).toMatchObject({ capturedOn: '2024-11-28', location: '浙江省 杭州市 西湖区' })
+    expect(JSON.stringify(synced)).not.toMatch(/latitude|longitude|30\.255|120\.13/i)
     await page.goto('/gallery?photo=' + id)
     await expect(page.getByRole('dialog', { name: '照片详情' }).getByText('Apple iPhone 15 Pro Max', { exact: true })).toBeVisible()
   } finally {
@@ -67,6 +79,7 @@ test('uploads independent photos, edits and publishes them separately, and prese
   await login(page)
   const api = page.context().request
   for (const photo of await (await api.get('/api/admin/photos')).json()) await api.delete('/api/admin/photos/' + photo.id)
+  await api.put('/api/admin/settings', { data: { galleryOrder: 'newest' } })
   await page.reload()
   await expect(page.locator('html')).toHaveAttribute('data-app-ready', 'true')
   await expect(page.getByRole('heading', { name: '照片管理' })).toBeVisible()
@@ -106,6 +119,7 @@ test('uploads independent photos, edits and publishes them separately, and prese
   await expect(page.getByRole('button', { name: /新建记录|发布记录/ })).toHaveCount(0)
   const uploaded = await (await api.get('/api/admin/photos')).json()
   const a = uploaded.find((photo: any) => photo.title === 'portrait'), b = uploaded.find((photo: any) => photo.title === 'landscape')
+  await api.patch('/api/admin/photos/' + b.id, { data: { capturedOn: '2020-01-01' } })
   expect(duplicate.data.existingPhoto.id).toBe(a.id)
   expect(uploaded).toHaveLength(3)
   for (const photo of uploaded) expect(photo).not.toHaveProperty('storyId')
@@ -150,6 +164,21 @@ test('uploads independent photos, edits and publishes them separately, and prese
   await page.getByRole('button', { name: '发布所选' }).click()
   await expect(page.locator('.admin-notices[role=status]')).toContainText('均已发布，已跳过重复发布')
   expect((await (await request.get('/api/public/gallery?category=nature')).json()).items.map((photo: any) => photo.id)).toEqual([b.id])
+  const gallery = await page.context().newPage()
+  try {
+    await gallery.goto('/gallery')
+    await expect(gallery.locator('html')).toHaveAttribute('data-app-ready', 'true')
+    const first = gallery.locator('[data-photo-id]').first()
+    await expect(first).toHaveAttribute('data-photo-id', a.id)
+    await page.getByRole('button', { name: '最早拍摄' }).click()
+    await expect(first).toHaveAttribute('data-photo-id', b.id)
+    await page.reload()
+    await expect(page.getByRole('button', { name: '最早拍摄' })).toHaveAttribute('aria-pressed', 'true')
+    await page.getByRole('button', { name: '最近拍摄' }).click()
+    await expect(first).toHaveAttribute('data-photo-id', a.id)
+  } finally { await gallery.close() }
+  await page.getByRole('button', { name: '手动排序' }).click()
+  await expect(cardB()).toHaveAttribute('draggable', 'true')
   await cardB().dragTo(cardA())
   await expect(page.locator('[data-admin-photo-id]').first()).toHaveAttribute('data-admin-photo-id', b.id)
   await page.reload()
@@ -211,6 +240,7 @@ test('uploads independent photos, edits and publishes them separately, and prese
   await page.reload()
   await expect(cardB()).toContainText('已发布')
   await api.patch('/api/admin/photos/' + b.id, { data: { status: 'draft' } })
+  await api.put('/api/admin/settings', { data: { galleryOrder: 'newest' } })
   await page.getByRole('button', { name: '退出', exact: true }).click()
   await expect(page).toHaveURL(/\/admin\/login$/)
   expect((await page.request.get('/api/admin/photos')).status()).toBe(401)

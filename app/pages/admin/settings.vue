@@ -7,7 +7,10 @@ import type { GalleryPhoto } from '~/types/content'
 import { aboutRideVariants, type SiteCopy } from '#shared/types/notebook'
 import { defaultSiteCopy, homeQuoteSizes } from '#shared/notebook'
 import { aboutRideDurationMs } from '~/utils/route-motion-timing'
+import { thumbnailSrc } from '#shared/media'
+import { useThumbnailQueue } from '~/composables/useThumbnailQueue'
 definePageMeta({ layout: 'admin', middleware: 'admin', keepalive: true, scrollToTop: false })
+const thumbnails = useThumbnailQueue()
 const { data,pending:featuredPending,error:featuredLoadError,refresh:reloadFeatured } = await useFetch<AdminSettings & { photos: GalleryPhoto[] }>('/api/admin/settings',{key:'admin-settings',lazy:true})
 const featuredReady=computed(()=>Boolean(data.value&&!featuredPending.value&&!featuredLoadError.value))
 const message = ref(''), error = ref(''), saving = ref(false)
@@ -167,7 +170,7 @@ useAdminFeedback(copyMessage,copyError)
         <div class="admin-featured-grid">
           <label v-for="photo in data?.photos" :key="photo.id" class="admin-featured-option">
             <input v-model="featuredIds" type="checkbox" :value="photo.id" :disabled="featuredIds.length >= 6 && !featuredIds.includes(photo.id)">
-            <img :src="photo.image.src" alt="" loading="lazy"><span>{{ photo.title }}</span>
+            <UiProgressiveImage :queue="thumbnails" :src="thumbnailSrc(photo.image)" alt=""/><span>{{ photo.title }}</span>
           </label>
         </div>
         <p v-if="featuredReady&&!data?.photos.length" class="admin-description">先发布照片，就能在这里挑选首页精选。</p>

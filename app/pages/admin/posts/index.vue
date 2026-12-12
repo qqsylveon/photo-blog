@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { thumbnailSrc } from '#shared/media'
 import JournalDoodle from '~/components/ui/JournalDoodle.vue'
 import { formatPostDate, topicLabel } from '#shared/notebook'
 import JournalFilters from '~/components/admin/JournalFilters.vue'
@@ -60,7 +61,7 @@ useAdminFeedback(message,error)
             <h2 v-if="post.title || !post.body">{{ post.title || '图片动态' }}</h2>
             <MomentBodyPreview v-if="post.body" :body="post.body" :document="post.bodyDoc" :width="width" />
             <div v-if="post.images.length" class="post-strip">
-              <img v-for="asset in post.images.slice(0, 3)" :key="asset.id" :src="asset.image.src" alt="" loading="lazy">
+              <img v-for="asset in post.images.slice(0, 3)" :key="asset.id" :src="thumbnailSrc(asset.image)" alt="" loading="lazy" fetchpriority="low" decoding="async">
               <span v-if="post.images.length > 3">+{{ post.images.length - 3 }}</span>
             </div>
           </div>

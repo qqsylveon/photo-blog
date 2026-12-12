@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { GalleryPhoto } from '~/types/content'
+import { thumbnailSrc } from '#shared/media'
 
 const props = defineProps<{ photos: GalleryPhoto[]; index: number }>()
 const emit = defineEmits<{ select: [id: string] }>()
@@ -25,12 +26,13 @@ function scrollRail(event: WheelEvent) {
   strip.scrollLeft += event.deltaY * (event.deltaMode === 1 ? 16 : 1)
 }
 
-onMounted(() => {
+function observePhotos() {
+  observer?.disconnect()
   const strip = rail.value!
   reveal(true)
   // Native lazy loading alone can fetch thumbnails several screens away.
   const load = (img: HTMLImageElement) => { img.src = img.dataset.src! }
-  const images = strip.querySelectorAll('img')
+  const images = strip.querySelectorAll<HTMLImageElement>('img:not([src])')
   if (typeof IntersectionObserver === 'undefined') return images.forEach(load)
   observer = new IntersectionObserver(entries => {
     for (const entry of entries) {
@@ -40,7 +42,9 @@ onMounted(() => {
     }
   }, { root: strip, rootMargin: '0px 128px' })
   images.forEach(img => observer!.observe(img))
-})
+}
+onMounted(observePhotos)
+watch(() => props.photos, observePhotos, { flush: 'post' })
 watch(() => props.index, () => reveal(), { flush: 'post' })
 onBeforeUnmount(() => observer?.disconnect())
 </script>
@@ -54,8 +58,8 @@ onBeforeUnmount(() => observer?.disconnect())
       :aria-label="`第 ${i + 1} 张，${item.title || item.image.alt || '照片'}`"
       @click="emit('select', item.id)"
     >
-      <img :data-src="item.image.srcset?.split(',')[0]?.trim().split(/\s+/)[0] || item.image.src"
-        alt="" draggable="false" decoding="async">
+      <img :key="item.image.src" :data-src="thumbnailSrc(item.image)"
+        alt="" draggable="false" decoding="async" fetchpriority="low">
     </button>
   </nav>
 </template>

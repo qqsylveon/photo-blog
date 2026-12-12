@@ -1,14 +1,18 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { GalleryPhoto } from '~/types/content'
 
-defineProps<{ photo: GalleryPhoto }>()
+const props = defineProps<{ photo: GalleryPhoto }>()
 const emit = defineEmits<{ load: [event: Event]; previous: []; next: [] }>()
 const frame = ref<HTMLElement | null>(null)
 const image = ref<HTMLImageElement | null>(null)
+const preview = ref<HTMLCanvasElement | null>(null)
+const state = ref<'loading' | 'ready' | 'error'>('loading')
+const attempt = ref(0)
 const zoom = ref(1)
 const x = ref(0), y = ref(0)
 const dragging = ref(false)
+const transform = computed(() => `translate3d(${x.value}px,${y.value}px,0) scale(${zoom.value})`)
 const maximum = 2
 const doubleClickZoom = 1.5
 let pointer: { id: number; startX: number; startY: number; left: number; top: number } | undefined
@@ -68,12 +72,29 @@ function release(event: PointerEvent) {
   dragging.value = false
 }
 
+// Paint the already decoded card without another request, even for private,
+// non-cacheable media. Only the full image's load event counts as a view.
+function showPreview() {
+  const canvas = preview.value
+  const card = document.querySelector<HTMLImageElement>(`.gallery-card[data-photo-id="${CSS.escape(props.photo.id)}"] img`)
+  if (!canvas || !card?.complete || !card.naturalWidth) return
+  const ratio = Math.min(1, 1280 / Math.max(card.naturalWidth, card.naturalHeight))
+  canvas.width = Math.round(card.naturalWidth * ratio)
+  canvas.height = Math.round(card.naturalHeight * ratio)
+  canvas.getContext('2d')?.drawImage(card, 0, 0, canvas.width, canvas.height)
+}
+
 onMounted(() => {
+  if (image.value?.complete && image.value.naturalWidth) state.value = 'ready'
+  else showPreview()
   if (typeof ResizeObserver === 'undefined') return
   observer = new ResizeObserver(() => panTo(x.value, y.value))
   observer.observe(frame.value!)
-  observer.observe(image.value!)
 })
+watch(image, (current, previous) => {
+  if (previous) observer?.unobserve(previous)
+  if (current) observer?.observe(current)
+}, { flush: 'post' })
 onBeforeUnmount(() => observer?.disconnect())
 defineExpose({ zoomIn: () => zoomTo(zoom.value + 0.1), zoomOut: () => zoomTo(zoom.value - 0.1), reset: () => zoomTo(1) })
 </script>
@@ -85,13 +106,21 @@ defineExpose({ zoomIn: () => zoomTo(zoom.value + 0.1), zoomOut: () => zoomTo(zoo
     @pointerdown="press" @pointermove="move" @pointerup="release" @pointercancel="release" @lostpointercapture="release"
   >
     <!-- Keep the fitted image size stable while the transform changes. -->
-    <img ref="image" :src="photo.image.src" :srcset="photo.image.srcset"
+    <canvas v-if="state !== 'ready'" ref="preview" aria-hidden="true" :style="{ transform }" />
+    <img ref="image" :key="attempt" fetchpriority="high" decoding="async"
+      :srcset="photo.image.srcset"
       sizes="(max-width: 720px) 100vw, 72vw"
+      :src="photo.image.src"
       :width="photo.image.width" :height="photo.image.height"
       :alt="photo.image.alt" :data-lightbox-photo-id="photo.id"
-      :style="{ transform: `translate3d(${x}px,${y}px,0) scale(${zoom})` }"
-      draggable="false" @load="emit('load', $event)">
-    <figcaption v-if="zoom > 1" class="photo-zoom-status" aria-live="polite">
+      :style="{ transform, opacity: state === 'ready' ? 1 : 0 }"
+      draggable="false" @load="state = 'ready'; emit('load', $event)" @error="state = 'error'">
+    <figcaption v-if="state === 'loading'" class="photo-loading" role="status">正在加载高清照片…</figcaption>
+    <figcaption v-else-if="state === 'error'">
+      高清照片加载失败
+      <button type="button" @pointerdown.stop @dblclick.stop @click="state = 'loading'; attempt++">重试</button>
+    </figcaption>
+    <figcaption v-else-if="zoom > 1" class="photo-zoom-status" aria-live="polite">
       {{ Math.round(zoom * 100) }}%<span> · 按住拖动</span>
     </figcaption>
     <figcaption v-else class="photo-zoom-hint">双击或滚轮缩放</figcaption>
@@ -112,18 +141,18 @@ defineExpose({ zoomIn: () => zoomTo(zoom.value + 0.1), zoomOut: () => zoomTo(zoo
   user-select: none;
   touch-action: pan-y pinch-zoom;
 }
-img {
+canvas { position: absolute; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+img, canvas {
   display: block;
   max-width: 100%;
   max-height: 100%;
-  width: auto;
-  height: auto;
   cursor: zoom-in;
   transition: transform 150ms ease-out;
 }
+img { width: auto; height: auto; }
 .is-zoomed { touch-action: none; }
 .is-zoomed img { cursor: grab; }
-.is-dragging img { transition: none; cursor: grabbing; }
+.is-dragging :is(img, canvas) { transition: none; cursor: grabbing; }
 .is-dragging figcaption { opacity: 0; }
 figcaption {
   position: absolute;
@@ -137,12 +166,19 @@ figcaption {
   pointer-events: none;
 }
 .photo-zoom-hint { animation: hide-zoom-hint 350ms ease-out 2.4s forwards; }
+.photo-loading { animation: show-loading 150ms ease-out 240ms backwards; }
+figcaption button {
+  pointer-events: auto; cursor: pointer; margin-inline-start: .5rem;
+  background: #fff2; border: 1px solid #fff6; border-radius: 2rem; color: inherit; padding: .25rem .65rem;
+}
+@keyframes show-loading { from { opacity: 0; } }
 @keyframes hide-zoom-hint { to { opacity: 0; } }
 @media (hover: none) {
   .photo-zoom-hint, .photo-zoom-status span { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  img { transition: none; }
+  img, canvas { transition: none; }
+  .photo-loading { animation: none; }
   .photo-zoom-hint { display: none; }
 }
 </style>

@@ -23,6 +23,7 @@
   },
   "dependencies": {
     "@alicloud/credentials": "2.4.7",
+    "@geotoolcn/core": "3.1.2",
     "@node-rs/argon2": "^2.2.2",
     "@tiptap/pm": "3.35.2",
     "@tiptap/starter-kit": "3.35.2",

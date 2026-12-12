@@ -3,7 +3,7 @@ import JournalMark from '~/components/ui/JournalMark.vue'
 import JournalDoodle from '~/components/ui/JournalDoodle.vue'
 import { postTopics } from '#shared/notebook'
 import type { AdminPost, PostImage } from '../../../shared/types/notebook'
-import { MAX_PHOTO_BYTES, PHOTO_ACCEPT, PHOTO_FORMATS } from '#shared/media'
+import { MAX_PHOTO_BYTES, PHOTO_ACCEPT, PHOTO_FORMATS, thumbnailSrc } from '#shared/media'
 import { MAX_POST_BODY, plainPostDocument, postDocumentText } from '#shared/post-document'
 import RichPostEditor from './RichPostEditor.vue'
 const props = defineProps<{ postId?: string }>()
@@ -97,7 +97,7 @@ async function save(status: 'draft' | 'published') {
           </header>
           <div class="post-thumbnails">
             <div v-for="(asset, index) in images" :key="asset.id" class="post-image" data-post-upload>
-              <img :src="asset.image.src" alt="动态配图预览">
+              <img :src="thumbnailSrc(asset.image)" alt="动态配图预览" decoding="async">
               <button type="button" :aria-label="`移除第${index + 1}张图片`" @click="images.splice(index, 1)"><UiIcon name="close"/></button>
             </div>
             <label v-show="images.length < 9" class="admin-post-upload" :class="{ 'has-images': images.length }">

@@ -4,6 +4,102 @@ import { createWorkspaceLogin } from './helpers/workspace-login'
 const login = createWorkspaceLogin()
 test.use({actionTimeout:15000})
 
+test('keeps ready cards across combined filters and opens the viewer while admin and detail requests wait', async ({ page, context }) => {
+  await page.setViewportSize({ width: 1440, height: 1080 })
+  await login(page)
+  await page.goto('/admin/posts')
+  await expect(page.locator('html')).toHaveAttribute('data-app-ready', 'true')
+  const photos = Array.from({ length: 16 }, (_, i) => ({
+    id: 'filter-' + i, title: '照片 ' + i, status: i % 2 ? 'draft' : 'published', processingStatus: 'ready',
+    capturedOn: '2026-06-' + String(20 - i).padStart(2, '0'),
+    categorySlugs: i % 4 < 2 ? ['nature'] : ['portrait'],
+    exif: { camera: i % 3 ? 'Apple iPhone 15' : 'Canon Canon EOS R7' },
+    location: i < 8 ? '西湖区' : '滨江区',
+    image: { src: '/large-' + i + '.svg', srcset: '/tiny-' + i + '.svg 640w, /large-' + i + '.svg 1280w', width: 1280, height: 800, alt: '照片' }
+  }))
+  const svg = { contentType: 'image/svg+xml', headers: { 'Cache-Control': 'no-store' },
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400"><rect width="640" height="400" fill="green"/></svg>' }
+  const requests: string[] = []
+  let release!: () => void, complete!: () => void
+  const thumbnailGate = new Promise<void>(resolve => { release = resolve })
+  const viewerGate = new Promise<void>(resolve => { complete = resolve })
+  await page.route('**/api/admin/photos', route => route.fulfill({ json: photos }))
+  await page.route('**/api/admin/categories', route => route.fulfill({ json: [
+    { slug: 'portrait', name: '人像', active: true }, { slug: 'nature', name: '自然', active: true }
+  ] }))
+  await page.route(/\/(large|tiny)-\d+\.svg$/, async route => {
+    requests.push(new URL(route.request().url()).pathname)
+    await thumbnailGate
+    await route.fulfill(svg)
+  })
+  await page.getByRole('link', { name: '照片', exact: true }).click()
+  const viewer = await context.newPage()
+  try {
+    await page.bringToFront()
+    await expect.poll(() => requests.length).toBe(3)
+    expect(requests.every(path => path.includes('/tiny-'))).toBe(true)
+    const items = photos.slice(0, 3).map(photo => ({ ...photo, categories: [], viewCount: 0, note: '' }))
+    await viewer.setViewportSize({ width: 1280, height: 860 })
+    await viewer.emulateMedia({ reducedMotion: 'reduce' })
+    await viewer.route('**/api/public/gallery*', route => route.fulfill({ json: { items: items.slice(0, 2), nextCursor: items[1]!.id, categories: [] } }))
+    await viewer.route('**/tiny-*.svg', route => route.fulfill(svg))
+    await viewer.route('**/large-*.svg', async route => { await viewerGate; await route.fulfill(svg) })
+    await viewer.route('**/api/public/photos/filter-0*', async route => {
+      await viewerGate
+      await route.fulfill({ json: { photo: items[0], siblings: items, index: 0 } })
+    })
+    await viewer.bringToFront()
+    await viewer.goto('/')
+    await expect(viewer.locator('html')).toHaveAttribute('data-app-ready', 'true')
+    await viewer.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '摄影集' }).click()
+    await expect(viewer.locator('.gallery-card [data-image-state=ready]')).toHaveCount(2)
+    await viewer.locator('.gallery-card').first().click()
+    const dialog = viewer.getByRole('dialog', { name: '照片详情' })
+    await expect(dialog).toBeVisible({ timeout: 1500 })
+    // A density-corrected srcset can have a different naturalWidth. Confirm
+    // the actual grid pixels are visible before the detail response instead.
+    expect(await dialog.locator('canvas').evaluate(canvas =>
+      [...canvas.getContext('2d')!.getImageData(0, 0, 1, 1).data])).toEqual([0, 128, 0, 255])
+    await expect(dialog.locator('figure img')).toHaveAttribute('fetchpriority', 'high')
+    await viewer.keyboard.press('ArrowRight')
+    await expect(dialog).toHaveAttribute('data-active-photo-id', 'filter-1')
+    complete()
+    await expect(dialog.locator('.photo-filmstrip button')).toHaveCount(3)
+    await expect(dialog.locator('.photo-filmstrip img').last()).toHaveAttribute('src', '/tiny-2.svg')
+    await expect(dialog).toHaveAttribute('data-active-photo-id', 'filter-1')
+    await expect(dialog.locator('canvas')).toHaveCount(0)
+    await viewer.goBack()
+    await expect(viewer.locator('[data-photo-id="filter-1"]')).toBeFocused()
+    expect(requests).toHaveLength(3)
+  } finally {
+    complete()
+    release()
+    await viewer.close()
+  }
+  await page.bringToFront()
+  const first = page.locator('[data-admin-photo-id="filter-0"]')
+  await expect(first.locator('[data-image-state]')).toHaveAttribute('data-image-state', 'ready')
+  const existing = await first.locator('img').elementHandle()
+  const statuses = page.getByRole('group', { name: '按发布状态筛选' })
+  for (const name of ['已发布', '草稿', '全部']) await statuses.getByRole('button', { name, exact: true }).click()
+  expect(await existing!.evaluate(img => img.isConnected && img.parentElement?.dataset.imageState === 'ready')).toBe(true)
+  expect(requests.filter(path => path === '/tiny-0.svg')).toHaveLength(1)
+  await page.getByLabel('按相机或手机型号筛选').selectOption({ label: 'Canon EOS R7' })
+  await page.getByLabel('按拍摄地点筛选').selectOption({ label: '西湖区' })
+  await page.getByLabel('按照片分类筛选').selectOption({ label: '自然' })
+  await expect(page.locator('.admin-photo-card:visible')).toHaveCount(1)
+  await expect(first).toBeVisible()
+  await page.getByLabel('全选可用照片').check()
+  await expect(page.locator('.library-selection')).toContainText('已选 1 张')
+  await statuses.getByRole('button', { name: '草稿' }).click()
+  await expect(page.getByText('没有符合条件的照片。')).toBeVisible()
+  await expect(page.locator('.library-selection')).toContainText('已选 0 张')
+  await page.getByRole('button', { name: '重置筛选' }).click()
+  await expect(page.locator('.admin-photo-card:visible')).toHaveCount(16)
+  await page.setViewportSize({ width: 375, height: 812 })
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
+})
+
 test('loads photo counts before showing numbers and selects cards only in the current filter', async ({ page }) => {
   await login(page)
   await page.getByRole('link', { name: '动态', exact: true }).click()
@@ -50,14 +146,14 @@ test('loads photo counts before showing numbers and selects cards only in the cu
   await expect(filters.getByRole('button', { name: '草稿', exact: true })).toHaveAttribute('aria-pressed', 'true')
   const draft = page.locator('[data-admin-photo-id=draft-photo]')
   await expect(draft).toBeVisible()
-  await expect(page.locator('[data-admin-photo-id=published-photo]')).toHaveCount(0)
+  await expect(page.locator('[data-admin-photo-id=published-photo]')).toBeHidden()
   await draft.getByRole('heading').click()
   await expect(draft.getByRole('checkbox')).toBeChecked()
   await draft.getByRole('heading').click()
   await expect(draft.getByRole('checkbox')).not.toBeChecked()
   await draft.getByRole('checkbox').check()
   await filters.getByRole('button', { name: '已发布', exact: true }).click()
-  await expect(draft).toHaveCount(0)
+  await expect(draft).toBeHidden()
   await expect(page.locator('[data-admin-photo-id=published-photo]')).toBeVisible()
   await expect(page.getByText('已选 0 张', { exact: true })).toBeVisible()
 })

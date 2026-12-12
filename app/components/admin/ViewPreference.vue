@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { onPageActive } from '~/utils/active-page'
-import { excludeLocalViews, VIEW_EXCLUSION_KEY } from '~/utils/view-preference'
+import { excludeLocalViews, initializeAdminViewPreference, VIEW_EXCLUSION_KEY } from '~/utils/view-preference'
 import Icon from '../ui/Icon.vue'
 
 const excluded = ref(false)
@@ -9,6 +9,7 @@ const failed = ref(false)
 
 onPageActive(() => {
   function sync() { excluded.value = excludeLocalViews() }
+  initializeAdminViewPreference()
   sync()
   window.addEventListener('storage', sync)
   return () => window.removeEventListener('storage', sync)
@@ -16,8 +17,7 @@ onPageActive(() => {
 
 function toggle() {
   try {
-    if (excluded.value) localStorage.removeItem(VIEW_EXCLUSION_KEY)
-    else localStorage.setItem(VIEW_EXCLUSION_KEY, 'on')
+    localStorage.setItem(VIEW_EXCLUSION_KEY, excluded.value ? 'off' : 'on')
     const saved = excludeLocalViews()
     failed.value = saved === excluded.value
     excluded.value = saved
@@ -32,7 +32,7 @@ function toggle() {
     <button type="button" role="switch" :aria-checked="excluded" aria-describedby="view-pref-note" @click="toggle">
       <Icon name="eye" />本浏览器不计入浏览量<span aria-hidden="true" />
     </button>
-    <small id="view-pref-note">仅影响本机当前浏览器的照片和动态，切换即生效。</small>
+    <small id="view-pref-note">登录后台后默认开启，仅影响当前浏览器的照片和动态。</small>
     <small v-if="failed" role="alert">设置未保存，请检查浏览器是否允许本站存储数据。</small>
   </div>
 </template>

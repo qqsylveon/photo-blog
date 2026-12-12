@@ -10,9 +10,15 @@ export default defineEventHandler(async event => {
   setHeader(event, 'X-Content-Type-Options', 'nosniff')
   const store = getJournalStore()
   try {
-    const result = await resolveMediaRequest({ id: getRouterParam(event, 'id') || '', variant: getRouterParam(event, 'variant') || '', admin: Boolean(findSession(store, getCookie(event, 'journal_admin'))), store, notebook: getNotebookStore() })
+    const result = await resolveMediaRequest({
+      id: getRouterParam(event, 'id') || '', variant: getRouterParam(event, 'variant') || '',
+      admin: Boolean(findSession(store, getCookie(event, 'journal_admin'))),
+      ifNoneMatch: getHeader(event, 'if-none-match'), store, notebook: getNotebookStore()
+    })
     setHeader(event, 'Cache-Control', result.cacheControl)
     if (result.kind === 'redirect') return sendRedirect(event, result.url, 302)
+    if (result.etag) setHeader(event, 'ETag', result.etag)
+    if (result.kind === 'not-modified') return sendNoContent(event, 304)
     setHeader(event, 'Content-Type', 'image/webp')
     return result.body
   } catch (error) {

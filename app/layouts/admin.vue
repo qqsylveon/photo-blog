@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { provideAdminPhotoUploads } from '~/composables/useAdminPhotoUploads'
 import { usePagePositions } from '~/composables/usePagePositions'
+import { initializeAdminViewPreference } from '~/utils/view-preference'
 
 provideAdminPhotoUploads()
 usePagePositions()
@@ -14,7 +15,10 @@ const tabs = [
   { path: '/admin/settings', label: '文案设置', icon: 'sparkles' }
 ]
 const active = computed(() => tabs.findLastIndex(tab => route.path === tab.path || route.path.startsWith(tab.path + '/')))
-onMounted(() => { ready.value = true })
+onMounted(() => {
+  initializeAdminViewPreference()
+  ready.value = true
+})
 const logout = async () => { await $fetch('/api/admin/auth/logout', { method: 'POST' }); await navigateTo('/admin/login') }
 </script>
 <template>

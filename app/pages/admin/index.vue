@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import JournalDoodle from '~/components/ui/JournalDoodle.vue'
 import type { AdminCategory, AdminPhoto } from '../../../shared/types/admin'
+import { defaultGalleryOrder, orderGalleryPhotos, type GalleryOrder } from '#shared/gallery-order'
+import { thumbnailSrc } from '#shared/media'
+import { announceGalleryOrder, cameraLabel } from '~/utils/gallery'
+import { thumbnailLimit, useThumbnailQueue } from '~/composables/useThumbnailQueue'
 import { useAdminPhotoPublication } from '~/composables/useAdminPhotoPublication'
 import { adminPhotoLibraryKey, useAdminPhotoUploads } from '~/composables/useAdminPhotoUploads'
 import PhotoDropzone from '~/components/admin/PhotoDropzone.vue'
@@ -10,6 +14,9 @@ defineOptions({ name: 'AdminPhotoLibrary' })
 definePageMeta({ layout: 'admin', middleware: 'admin', keepalive: true, scrollToTop: false })
 const { data: photos, pending: loadPending, error: loadError, refresh } = await useFetch<AdminPhoto[]>('/api/admin/photos', { key: adminPhotoLibraryKey, lazy: true })
 const { data: categories } = await useFetch<AdminCategory[]>('/api/admin/categories', { key: 'photo-category-options', lazy: true })
+const { data: orderData, error: orderError, refresh: reloadOrder } = await useFetch<{ galleryOrder: GalleryOrder }>('/api/admin/settings/gallery-order', { lazy: true })
+const thumbnails = useThumbnailQueue()
+const initialThumbnails = import.meta.server || useNuxtApp().isHydrating ? thumbnailLimit : 0
 const { uploads, uploading, completedIds, run } = useAdminPhotoUploads()
 const { publication, publish } = useAdminPhotoPublication()
 const selected = ref<string[]>([]), busy = ref(false), error = ref(''), message = ref(''), bulkCategory = ref('')
@@ -28,15 +35,42 @@ const statLabels = [
 ] as const
 type StatusFilter = typeof statusFilters[number]['value']
 const filter = ref<StatusFilter>('all')
+const orderOptions = [
+  { value: 'newest', label: '最近拍摄' },
+  { value: 'oldest', label: '最早拍摄' },
+  { value: 'manual', label: '手动排序' }
+] as const
+const order = computed(() => orderData.value?.galleryOrder ?? defaultGalleryOrder)
+const manual = computed(() => order.value === 'manual')
+const libraryPhotos = computed(() => orderGalleryPhotos(photos.value ?? [], order.value))
+const camera = ref(''), location = ref(''), category = ref('')
+const narrowed = computed(() => Boolean(camera.value || location.value || category.value))
+const modelOf = (photo: AdminPhoto) => cameraLabel(photo.exif?.camera) || ''
+const placeOf = (photo: AdminPhoto) => photo.location?.trim() || ''
+function uniqueValues(read: (photo: AdminPhoto) => string) {
+  return [...new Set((photos.value ?? []).map(read).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-CN'))
+}
+const cameras = computed(() => uniqueValues(modelOf))
+const locations = computed(() => uniqueValues(placeOf))
+const usedCategories = computed(() => {
+  const used = new Set(photos.value?.flatMap(photo => photo.categorySlugs ?? []))
+  return categories.value?.filter(item => used.has(item.slug)) ?? []
+})
 const stats = computed(() => {
-  if (!photos.value || loadPending.value || loadError.value) return null
+  if (!photos.value || loadError.value) return null
   return {
     all: photos.value.length,
     draft: photos.value.filter(photo => photo.status === 'draft').length,
     published: photos.value.filter(photo => photo.status === 'published').length,
   }
 })
-const visiblePhotos = computed(() => (photos.value ?? []).filter(photo => filter.value === 'all' || photo.status === filter.value))
+const visiblePhotos = computed(() => libraryPhotos.value.filter(photo =>
+  (filter.value === 'all' || photo.status === filter.value) &&
+  (!camera.value || modelOf(photo) === camera.value) &&
+  (!location.value || placeOf(photo) === location.value) &&
+  (!category.value || (category.value === '_none' ? !photo.categorySlugs?.length : photo.categorySlugs?.includes(category.value)))
+))
+const visibleIndex = computed(() => new Map(visiblePhotos.value.map((photo, index) => [photo.id, index])))
 const selectable = computed(() => visiblePhotos.value.filter(photo => photo.processingStatus === 'ready').map(photo => photo.id))
 const visibleSelection = computed(() => selected.value.filter(id => selectable.value.includes(id)))
 const allSelected = computed(() => selectable.value.length > 0 && selectable.value.length === visibleSelection.value.length)
@@ -47,11 +81,29 @@ onBeforeRouteLeave(to => {
   if (to.path.startsWith('/admin/photos/')) selected.value = []
 })
 
-function setFilter(value: StatusFilter) {
-  if (filter.value === value) return
-  filter.value = value
+watch([filter, camera, location, category], () => {
   selected.value = []
   dragId.value = null
+}, { flush: 'sync' })
+function clearFilters() {
+  camera.value = location.value = category.value = ''
+  filter.value = 'all'
+}
+async function setOrder(galleryOrder: GalleryOrder) {
+  if (!orderData.value || restricted.value || galleryOrder === order.value) return
+  busy.value = true
+  error.value = message.value = ''
+  dragId.value = null
+  try {
+    await $fetch('/api/admin/settings', { method: 'PUT', body: { galleryOrder } })
+    orderData.value = { galleryOrder }
+    announceGalleryOrder()
+    message.value = '排序已保存，适用于摄影集所有分类'
+  } catch {
+    error.value = '排序未保存，已保留原顺序，请重试。'
+  } finally {
+    busy.value = false
+  }
 }
 function selectAll() { selected.value = allSelected.value ? [] : [...selectable.value] }
 function toggleCard(photo: AdminPhoto, event: MouseEvent) {
@@ -63,7 +115,8 @@ function toggleCard(photo: AdminPhoto, event: MouseEvent) {
 }
 watch(uploading, active => {
   if (active || !completedIds.value.length) return
-  if (filter.value === 'published') setFilter('draft')
+  camera.value = location.value = category.value = ''
+  if (filter.value === 'published') filter.value = 'draft'
   selected.value = completedIds.value
   completedIds.value = []
 }, { immediate: true })
@@ -118,7 +171,7 @@ async function retry(id: string) {
   finally { busy.value = false }
 }
 async function move(from: number, to: number, keyboard = false) {
-  if (restricted.value || !photos.value || to < 0 || to >= visiblePhotos.value.length || from === to) return
+  if (!manual.value || restricted.value || !photos.value || to < 0 || to >= visiblePhotos.value.length || from === to) return
   const ordered = [...visiblePhotos.value], [photo] = ordered.splice(from, 1)
   if (!photo) return
   ordered.splice(to, 0, photo)
@@ -129,6 +182,7 @@ async function move(from: number, to: number, keyboard = false) {
   let moved = false
   try {
     photos.value = await $fetch<AdminPhoto[]>('/api/admin/photos/order', { method: 'PUT', body: { ids } })
+    announceGalleryOrder()
     message.value = '已将「' + (photo.title || '未命名照片') + '」移至第 ' + (to + 1) + ' 张，顺序已保存。'
     moved = true
   }
@@ -140,7 +194,7 @@ async function move(from: number, to: number, keyboard = false) {
   }
 }
 function moveFromKeyboard(event: KeyboardEvent, index: number) {
-  if (event.target !== event.currentTarget || !['ArrowUp', 'ArrowDown'].includes(event.key)) return
+  if (!manual.value || event.target !== event.currentTarget || !['ArrowUp', 'ArrowDown'].includes(event.key)) return
   event.preventDefault()
   void move(index, index + (event.key === 'ArrowUp' ? -1 : 1), true)
 }
@@ -186,8 +240,14 @@ useAdminFeedback(message,error)
       </li>
     </ul>
     <div class="library-heading">
-      <JournalFilters aria-label="按发布状态筛选" :options="statusFilters" :model-value="filter" :disabled="busy" @update:model-value="setFilter"/>
-      <p v-if="visiblePhotos.length" id="photo-sort-help" class="admin-meta">
+      <JournalFilters aria-label="按发布状态筛选" :options="statusFilters" v-model="filter" :disabled="busy"/>
+      <div class="library-order">
+        <span><UiIcon name="calendar" />摄影集排序<small>全部分类</small></span>
+        <button v-if="orderError" class="admin-secondary" type="button" @click="reloadOrder()">重新加载排序</button>
+        <JournalFilters v-else aria-label="摄影集排序" :options="orderOptions" :model-value="order"
+          :disabled="!orderData || restricted" @update:model-value="setOrder"/>
+      </div>
+      <p v-if="manual && visiblePhotos.length" id="photo-sort-help" class="admin-meta">
         <svg viewBox="0 0 16 20" width="14" height="18" fill="currentColor" aria-hidden="true">
           <path d="M3 2h3v3H3zm7 0h3v3h-3zM3 9h3v3H3zm7 0h3v3h-3zM3 16h3v3H3zm7 0h3v3h-3z"/>
         </svg>
@@ -195,6 +255,34 @@ useAdminFeedback(message,error)
         <span class="admin-sort-instructions">也可以聚焦卡片后，按向上或向下方向键调整前后顺序。</span>
       </p>
     </div>
+    <fieldset v-if="photos?.length" class="library-filters admin-form" aria-label="组合筛选照片" :disabled="busy">
+      <label>
+        <span><UiIcon name="camera"/>相机 / 手机</span>
+        <select v-model="camera" aria-label="按相机或手机型号筛选">
+          <option value="">全部型号</option>
+          <option v-for="model in cameras" :key="model" :value="model">{{ model }}</option>
+        </select>
+      </label>
+      <label>
+        <span><UiIcon name="pin"/>拍摄地点</span>
+        <select v-model="location" aria-label="按拍摄地点筛选">
+          <option value="">全部地点</option>
+          <option v-for="place in locations" :key="place" :value="place">{{ place }}</option>
+        </select>
+      </label>
+      <label>
+        <span><UiIcon name="image"/>照片分类</span>
+        <select v-model="category" aria-label="按照片分类筛选">
+          <option value="">全部分类</option>
+          <option v-for="item in usedCategories" :key="item.slug" :value="item.slug">{{ item.name }}</option>
+          <option value="_none">未分类</option>
+        </select>
+      </label>
+      <div class="library-results">
+        <span aria-live="polite">找到 <strong>{{ visiblePhotos.length }}</strong> 张</span>
+        <button class="admin-quiet" type="button" :disabled="!narrowed && filter === 'all'" @click="clearFilters">重置筛选</button>
+      </div>
+    </fieldset>
     <fieldset class="admin-library-controls" aria-label="批量操作" :disabled="restricted" :data-active="visibleSelection.length > 0">
       <div class="library-selection">
         <label class="admin-check">
@@ -222,9 +310,12 @@ useAdminFeedback(message,error)
     <AdminPhotoPublicationProgress v-if="publication" :batch="publication" @dismiss="publication = null" />
     <UiSkeleton v-if="!photos && !loadError" variant="gallery" label="正在加载照片档案" :count="6"/>
     <UiEmptyState v-else-if="loadError" art="error" title="照片档案暂未加载。" description="照片仍然保留着，重新连接后即可继续整理。"><button class="admin-secondary" @click="refresh()">重新加载照片档案</button></UiEmptyState>
-    <fieldset v-else-if="visiblePhotos.length" ref="library" class="admin-photo-grid admin-photo-library" :disabled="restricted" :aria-busy="busy || uploading">
+    <!-- Keep decoded cards mounted across filters. Hidden cards are excluded
+         from keyboard ordering and every bulk action via visibleIndex. -->
+    <fieldset v-else-if="photos?.length" v-show="visiblePhotos.length" ref="library" class="admin-photo-grid admin-photo-library" :disabled="restricted" :aria-busy="busy || uploading">
       <article
-        v-for="(photo, index) in visiblePhotos"
+        v-for="(photo, index) in libraryPhotos"
+        v-show="visibleIndex.has(photo.id)"
         :key="photo.id"
         class="admin-photo-card"
         :data-selected="selected.includes(photo.id)"
@@ -233,16 +324,17 @@ useAdminFeedback(message,error)
         :data-admin-photo-id="photo.id"
         tabindex="0"
         :aria-labelledby="'admin-photo-title-' + photo.id"
-        aria-describedby="photo-sort-help"
-        :draggable="!restricted"
+        :aria-describedby="manual ? 'photo-sort-help' : undefined"
+        :draggable="manual && !restricted"
         @click="toggleCard(photo, $event)"
-        @keydown="moveFromKeyboard($event, index)"
+        @keydown="moveFromKeyboard($event, visibleIndex.get(photo.id)!)"
         @dragstart="dragId = photo.id"
         @dragend="dragId = null"
         @dragover.prevent
-        @drop.prevent="drop(index)"
+        @drop.prevent="drop(visibleIndex.get(photo.id)!)"
       >
-        <UiProgressiveImage v-if="photo.image" :src="photo.image.src" :alt="photo.image.alt" :width="photo.image.width" :height="photo.image.height"/>
+        <UiProgressiveImage v-if="photo.image" :queue="thumbnails" :loading="index < initialThumbnails ? 'eager' : 'lazy'"
+          :src="thumbnailSrc(photo.image)" :alt="photo.image.alt" :width="photo.image.width" :height="photo.image.height"/>
         <div v-else class="admin-photo-failed">
           {{ photo.error || '图片处理失败' }}
           <button class="admin-secondary" @click="retry(photo.id)">重试处理</button>
@@ -268,12 +360,16 @@ useAdminFeedback(message,error)
         </div>
       </article>
     </fieldset>
-    <UiEmptyState v-else-if="photos?.length" class="admin-empty" art="photos"
+    <UiEmptyState v-else class="admin-empty" art="photos" title="从第一张照片开始。" description="一次选择多张照片，上传后就能慢慢整理。"><button type="button" class="admin-primary" :disabled="uploading || busy" @click="dropzone?.open()"><UiIcon name="upload"/>选择照片</button></UiEmptyState>
+    <UiEmptyState v-if="!loadError && photos?.length && !visiblePhotos.length && narrowed" class="admin-empty" art="photos"
+      title="没有符合条件的照片。" description="试试更换相机、地点或分类。">
+      <button type="button" class="admin-secondary" @click="clearFilters">清除所有筛选</button>
+    </UiEmptyState>
+    <UiEmptyState v-else-if="!loadError && photos?.length && !visiblePhotos.length" class="admin-empty" art="photos"
       :title="filter === 'draft' ? '还没有草稿。' : '还没有已发布照片。'"
       :description="filter === 'draft' ? '新上传的照片会先保存在草稿。' : '可以在草稿中选择照片发布。'">
-      <button type="button" class="admin-secondary" @click="setFilter('all')">查看全部照片</button>
+      <button type="button" class="admin-secondary" @click="clearFilters">查看全部照片</button>
     </UiEmptyState>
-    <UiEmptyState v-else class="admin-empty" art="photos" title="从第一张照片开始。" description="一次选择多张照片，上传后就能慢慢整理。"><button type="button" class="admin-primary" :disabled="uploading || busy" @click="dropzone?.open()"><UiIcon name="upload"/>选择照片</button></UiEmptyState>
   </section>
 </template>
 
@@ -355,7 +451,41 @@ useAdminFeedback(message,error)
   gap: .6rem;
 }
 .library-heading { justify-content: space-between; margin: 1.5rem 0 .85rem; }
-#photo-sort-help { margin: 0; font-size: .85rem; }
+#photo-sort-help { flex-basis: 100%; margin: 0; font-size: .85rem; }
+.library-order, .library-order > span, .library-filters label > span {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+}
+.library-order { gap: .9rem; flex-wrap: wrap; font-size: .9rem; }
+.library-order small { color: var(--color-muted); font-size: .8rem; }
+.library-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, .85fr) auto;
+  gap: 1rem;
+  width: 100%;
+  min-width: 0;
+  margin: 0 0 .75rem;
+  padding: 1rem 1.2rem;
+  border: 1px solid var(--color-line);
+  border-radius: 1.4rem;
+  background: linear-gradient(115deg, #87b9a313, transparent 65%, #e9b67812), var(--color-surface);
+}
+.library-filters label, .library-filters select { min-width: 0; }
+.library-filters label { gap: .4rem; }
+.library-filters label > span { font-size: .86rem; font-weight: 550; }
+.library-filters select { width: 100%; min-height: 2.7rem; text-overflow: ellipsis; }
+.library-filters .ui-icon, .library-order .ui-icon { color: var(--color-accent); width: 1.1rem; height: 1.1rem; }
+.library-results {
+  display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+  color: var(--color-muted); font-size: .88rem; font-variant-numeric: tabular-nums;
+}
+.library-results strong { font-size: 1rem; color: var(--color-text); }
+.library-results button { font-size: .88rem; min-height: 2.7rem; }
+.admin-photo-library :deep(.image-placeholder::after) { animation-delay: .25s; }
+.admin-photo-library :deep(.progressive-image img) { transition: none; }
+/* Show cached pixels as soon as the browser paints them, even before hydration. */
+.admin-photo-library :deep([data-image-state="loading"] img[src]) { position: relative; z-index: 1; opacity: 1; color: transparent; }
 .admin-library-controls {
   justify-content: space-between;
   margin: 0 0 1rem;
@@ -454,6 +584,10 @@ useAdminFeedback(message,error)
   .library-selection { width: 100%; justify-content: space-between; }
 }
 @media (max-width: 740px) {
+  .library-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; padding: .9rem; }
+  .library-filters label:nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
+  .library-results { grid-column: 1 / -1; flex-direction: row; }
+  .library-order { width: 100%; justify-content: space-between; gap: .4rem; }
   .library-intake .photo-dropzone { display: grid; grid-template-columns: auto 1fr; gap: .65rem; padding: 1.25rem; }
   .library-intake :deep(.upload-scene) { width: clamp(4.5rem, 22vw, 8rem); }
   .library-intake :deep(.upload-copy) { text-align: left; }

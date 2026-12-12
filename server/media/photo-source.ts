@@ -21,14 +21,35 @@ export async function readPhotoMetadata(input: Buffer) {
   return metadata
 }
 
-export async function extractPhotoExif(input: Buffer, metadata: Metadata) {
+function embeddedTiff(metadata: Metadata) {
   const embedded = metadata.exif
+  if (!embedded?.length) return
+  // Sharp locates the EXIF item in the image container. Exifr expects its TIFF header.
+  return embedded.subarray(0, exifHeader.length).equals(exifHeader) ? embedded.subarray(exifHeader.length) : embedded
+}
+
+// Only explicit imports look up the administrative area. Do not retain GPS
+// fields in EXIF, include them in a response, or send them to a map service.
+export async function extractPhotoRegion(input: Buffer, metadata: Metadata) {
+  const gps = await exifr.gps(embeddedTiff(metadata) ?? input).catch(() => undefined)
+  if (!gps || !Number.isFinite(gps.latitude) || !Number.isFinite(gps.longitude)
+    || Math.abs(gps.latitude) > 90 || Math.abs(gps.longitude) > 180) return
+  const { reverse } = await import('@geotoolcn/core')
+  const { locationName } = await import('../../app/assets/regions/china-regions')
+  const region = reverse(gps.latitude, gps.longitude)
+  for (const level of [region.district, region.city, region.province]) {
+    if (!level) continue
+    const name = locationName(level.code)
+    if (name) return name
+  }
+}
+
+export async function extractPhotoExif(input: Buffer, metadata: Metadata) {
+  const tiff = embeddedTiff(metadata)
   const parse = async (buffer: Buffer) => sanitizeExif(
     await exifr.parse(buffer, { reviveValues: false, gps: false, pick: exifFields }).catch(() => undefined) ?? {}
   )
-  if (embedded?.length) {
-    // Sharp locates the EXIF item in the image container. Exifr expects this block to start at its TIFF header.
-    const tiff = embedded.subarray(0, exifHeader.length).equals(exifHeader) ? embedded.subarray(exifHeader.length) : embedded
+  if (tiff) {
     const exif = await parse(tiff)
     if (Object.keys(exif).length) return exif
   }

@@ -3,6 +3,8 @@ import { mkdirSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
+import { defaultGalleryOrder, galleryOrders, orderGalleryPhotos } from '../../shared/gallery-order'
+import { cameraTime } from '../../shared/capture-time'
 import { fixtureCategories, fixtureHeroPhotoId, fixturePhotos } from '../fixtures/content'
 import { sanitizeExif } from '../media/exif-policy'
 import { migrateFlatPhotos } from './migrate-flat-photos'
@@ -74,7 +76,7 @@ export class JournalStore {
       const duplicate = asset.contentHash ? this.findDuplicate(asset.contentHash) : null
       if (duplicate) throw new DuplicatePhotoError(duplicate)
       const position = Number((this.db.prepare('SELECT coalesce(min(position),0)-1 AS position FROM photos').get() as { position: number }).position)
-      const photo: AdminPhoto = { ...asset, title: (asset.image?.alt ?? '').slice(0, 120), capturedOn: asset.exif.capturedAt?.slice(0, 10) ?? new Date().toISOString().slice(0, 10), location: '', note: '', caption: '', categorySlugs: [], status: 'draft', position, updatedAt: new Date().toISOString() }
+      const photo: AdminPhoto = { ...asset, title: (asset.image?.alt ?? '').slice(0, 120), capturedOn: cameraTime(asset.exif.capturedAt)?.slice(0, 10) ?? new Date().toISOString().slice(0, 10), location: '', note: '', caption: '', categorySlugs: [], status: 'draft', position, updatedAt: new Date().toISOString() }
       this.writePhoto(photo); return photo
     })
   }
@@ -110,14 +112,18 @@ export class JournalStore {
     this.writePhoto(photo); return photo
   }
   updatePhoto(id: string, input: unknown): AdminPhoto { return this.transaction(() => this.updateOne(id, input)) }
-  updatePhotoExif(id: string, exif: PublicExif): PublicExif {
+  updatePhotoExif(id: string, exif: PublicExif, region?: string) {
     return this.transaction(() => {
       const photo = this.getPhoto(id)
       if (!photo || photo.status === 'deleted') throw new Error('照片不存在')
-      photo.exif = { ...sanitizeExif(photo.exif), ...sanitizeExif(exif) }
+      const imported = sanitizeExif(exif)
+      const capturedOn = cameraTime(imported.capturedAt)?.slice(0, 10)
+      photo.exif = { ...sanitizeExif(photo.exif), ...imported }
+      if (capturedOn) photo.capturedOn = capturedOn
+      if (region && !photo.location.startsWith(region.replaceAll(' ', '') + ' ')) photo.location = region
       photo.updatedAt = new Date().toISOString()
       this.writePhoto(photo)
-      return photo.exif
+      return { exif: photo.exif, capturedOn, location: region ? photo.location : undefined }
     })
   }
   updatePhotos(ids: string[], input: unknown, publications = new Map<string, string>()): AdminPhoto[] {
@@ -156,17 +162,38 @@ export class JournalStore {
   }
   publicPhotos(): GalleryPhoto[] {
     const categories = this.listCategories().filter(category => category.active)
-    return this.listPhotos().filter(photo => photo.status === 'published' && photo.processingStatus === 'ready' && photo.image).map(photo => ({
-      id: photo.id, title: photo.title, capturedOn: photo.capturedOn, location: photo.location, note: photo.note,
-      categories: categories.filter(category => photo.categorySlugs.includes(category.slug)).map(({ slug, name }) => ({ slug, name })),
-      image: publicGalleryImage(photo), exif: sanitizeExif(photo.exif), viewCount: this.viewTotal(photo.id)
-    }))
+    // Read counters in the same query instead of blocking each gallery or
+    // lightbox request on a separate SQLite statement for every photo.
+    const rows = this.db.prepare(`
+      SELECT p.payload, coalesce(v.total, 0) AS viewCount
+      FROM photos p LEFT JOIN photo_view_totals v ON v.photo_id = p.id
+      WHERE json_extract(p.payload, '$.status') = 'published'
+        AND json_extract(p.payload, '$.processingStatus') = 'ready'
+      ORDER BY p.position, p.id
+    `).all() as { payload: string; viewCount: number }[]
+    const photos: GalleryPhoto[] = []
+    for (const row of rows) {
+      const photo = JSON.parse(row.payload) as AdminPhoto
+      if (!photo.image) continue
+      photos.push({
+        id: photo.id, title: photo.title, capturedOn: photo.capturedOn, location: photo.location, note: photo.note,
+        categories: categories.filter(category => photo.categorySlugs.includes(category.slug)).map(({ slug, name }) => ({ slug, name })),
+        image: publicGalleryImage(photo), exif: sanitizeExif(photo.exif), viewCount: row.viewCount
+      })
+    }
+    return orderGalleryPhotos(photos, this.getSettings().galleryOrder)
   }
   getSettings(): AdminSettings & { lastValidHeroPhoto: GalleryPhoto | null } {
-    return JSON.parse((this.db.prepare('SELECT payload FROM settings WHERE id=1').get() as { payload: string }).payload)
+    const row = this.db.prepare('SELECT payload FROM settings WHERE id=1').get() as { payload: string }
+    return { galleryOrder: defaultGalleryOrder, ...JSON.parse(row.payload) }
   }
   updateSettings(input: unknown) {
-    const change = z.object({ heroMode: z.enum(['manual', 'latest']).optional(), heroPhotoId: z.string().nullable().optional(), featuredPhotoIds: z.array(z.string()).max(6).refine(ids => new Set(ids).size === ids.length).optional() }).strict().parse(input)
+    const change = z.object({
+      heroMode: z.enum(['manual', 'latest']).optional(),
+      heroPhotoId: z.string().nullable().optional(),
+      featuredPhotoIds: z.array(z.string()).max(6).refine(ids => new Set(ids).size === ids.length).optional(),
+      galleryOrder: z.enum(galleryOrders).optional()
+    }).strict().parse(input)
     return this.transaction(() => {
       const settings = { ...this.getSettings(), ...change }
       if ((change.heroMode !== undefined || change.heroPhotoId !== undefined) && settings.heroMode === 'manual' && settings.heroPhotoId && !this.publicPhotos().some(photo => photo.id === settings.heroPhotoId)) throw new Error('请选择已发布的照片作为首页主图')
@@ -190,7 +217,8 @@ export class JournalStore {
   }
   viewTotal(id: string): number { return (this.db.prepare('SELECT total FROM photo_view_totals WHERE photo_id=?').get(id) as { total: number } | undefined)?.total ?? 0 }
   recordView(photoId: string, visitor: string, now = Date.now()) {
-    if (!this.publicPhotos().some(photo => photo.id === photoId)) throw new Error('照片不存在')
+    const photo = this.getPhoto(photoId)
+    if (photo?.status !== 'published' || photo.processingStatus !== 'ready' || !photo.image) throw new Error('照片不存在')
     const key = createHash('sha256').update(visitor + ':' + photoId).digest('hex')
     return this.transaction(() => {
       this.db.prepare('DELETE FROM photo_view_dedup WHERE expires_at<=?').run(now)

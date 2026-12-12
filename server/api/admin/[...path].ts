@@ -6,6 +6,7 @@ import { createSessionToken, revokeSession } from '../../auth/session'
 import { limitRequests, localSetupAllowed } from '../../auth/request-policy'
 import { cleanupLocalAsset, processMediaPhoto, readOriginal } from '../../media/cloud-media'
 import { updateGalleryPhotos } from '../../media/gallery-publication'
+import { libraryPhoto } from '../../media/public-gallery-image'
 import { serializeMediaMutation } from '../../media/media-mutation'
 import { MediaStorageError } from '../../media/object-storage'
 import { photoHash, DuplicatePhotoError } from '../../media/photo-identity'
@@ -116,7 +117,7 @@ export default defineEventHandler(async event => {
     }
     if (path[0] === 'photos') {
       const id = path[1]
-      if (!id && method === 'GET') return store.listPhotos()
+      if (!id && method === 'GET') return store.listPhotos().map(libraryPhoto)
       if (id === 'bulk' && method === 'POST') {
         const idsSchema = z.array(z.string().trim().min(1).max(100)).min(1).max(1000).refine(ids => new Set(ids).size === ids.length)
         const body = z.object({ ids: idsSchema, changes: z.record(z.string(), z.unknown()) }).strict().parse(await readBody(event))
@@ -149,13 +150,13 @@ export default defineEventHandler(async event => {
       }
       if (id === 'order' && method === 'PUT') {
         const body = z.object({ ids: z.array(z.string()).max(100000) }).strict().parse(await readBody(event))
-        return store.reorderPhotos(body.ids)
+        return store.reorderPhotos(body.ids).map(libraryPhoto)
       }
       if (id && path.length === 2) {
         const photo = store.getPhoto(id)
         if (!photo || photo.status === 'deleted') throw createError({ statusCode: 404 })
-        if (method === 'GET') return photo
-        if (method === 'PATCH') return (await updateGalleryPhotos(store, [id], await readBody(event)))[0]
+        if (method === 'GET') return libraryPhoto(photo)
+        if (method === 'PATCH') return libraryPhoto((await updateGalleryPhotos(store, [id], await readBody(event)))[0]!)
         if (method === 'DELETE') return (await updateGalleryPhotos(store, [id], { status: 'deleted' }))[0]
       }
       if (method === 'POST' && (!id || (path.length === 3 && path[2] === 'retry'))) {
@@ -195,6 +196,7 @@ export default defineEventHandler(async event => {
       if (method === 'PUT') return store.saveCategory(await readBody(event))
     }
     if (path[0] === 'settings') {
+      if (method === 'GET' && path[1] === 'gallery-order') return { galleryOrder: store.getSettings().galleryOrder }
       if (method === 'GET') return { ...store.getSettings(), photos: store.publicPhotos() }
       if (method === 'PUT') return store.updateSettings(await readBody(event))
     }
