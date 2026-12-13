@@ -1,8 +1,92 @@
-import {expect,test} from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { createWorkspaceLogin } from './helpers/workspace-login'
 
 const login = createWorkspaceLogin()
 test.use({actionTimeout:15000})
+
+async function openRemovalLibrary(page: Page) {
+  await login(page)
+  await page.goto('/admin/posts')
+  await expect(page.locator('html')).toHaveAttribute('data-app-ready', 'true')
+  let photos = ['IMG_8700', '落日', '未发布'].map((title, index) => ({
+    id: 'remove-' + index, title, status: index === 2 ? 'draft' : 'published', processingStatus: 'ready',
+    capturedOn: '2026-12-0' + (9 - index), categorySlugs: [], exif: {},
+    image: { src: '/remove-' + index + '.svg', width: 640, height: 480, alt: title }
+  }))
+  const requests: { ids: string[]; changes: { status: string } }[] = []
+  await page.route('**/remove-*.svg', route => route.fulfill({
+    contentType: 'image/svg+xml',
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480"><rect width="640" height="480" fill="#eab992"/><circle cx="410" cy="210" r="80" fill="#fff0c4"/><path fill="#598e81" d="M0 330L200 190L640 470V480H0Z"/><path fill="#2a5148" d="M640 250L170 480H640Z"/></svg>'
+  }))
+  await page.route('**/api/admin/photos', route => route.fulfill({ json: photos }))
+  await page.route('**/api/admin/photos/bulk', async route => {
+    const request = route.request().postDataJSON()
+    requests.push(request)
+    photos = photos.filter(photo => !request.ids.includes(photo.id))
+    await route.fulfill({ json: {} })
+  })
+  await page.getByRole('link', { name: '照片', exact: true }).click()
+  await expect(page.locator('[data-admin-photo-id]')).toHaveCount(3)
+  return requests
+}
+
+test.describe('touch photo removal', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } })
+  test('one tap opens a preview even when browser prompts are suppressed', async ({ page }) => {
+    await page.addInitScript(() => { window.confirm = () => false })
+    const requests = await openRemovalLibrary(page)
+    const card = page.locator('[data-admin-photo-id="remove-0"]')
+    const remove = card.getByRole('button', { name: '移除' })
+    const dialog = page.getByRole('alertdialog', { name: '移除这张照片？' })
+    await page.getByLabel('选择照片：落日').check()
+    await remove.tap()
+    await expect(dialog).toBeVisible({ timeout: 3000 })
+    await expect(dialog).toContainText('IMG_8700')
+    await expect(dialog).toContainText('原始文件仍会保留')
+    await expect(dialog.locator('img')).toHaveAttribute('src', '/remove-0.svg')
+    await dialog.getByRole('button', { name: '取消' }).tap()
+    await expect(dialog).toBeHidden()
+    await expect(card.getByRole('checkbox')).not.toBeChecked()
+    await expect(page.getByLabel('选择照片：落日')).toBeChecked()
+    expect(requests).toHaveLength(0)
+    await remove.tap()
+    await dialog.getByRole('button', { name: '确认移除' }).tap()
+    await expect(dialog).toBeHidden()
+    await expect(card).toHaveCount(0)
+    expect(requests).toEqual([{ ids: ['remove-0'], changes: { status: 'deleted' } }])
+    await expect(page.getByLabel('选择照片：落日')).toBeChecked()
+  })
+})
+
+test('batch photo removal confirms only visible selections and supports cancellation and retry', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' })
+  const requests = await openRemovalLibrary(page)
+  await page.getByRole('button', { name: '已发布', exact: true }).click()
+  await page.getByLabel('全选可用照片').check()
+  const remove = page.getByRole('button', { name: '移除所选' })
+  const dialog = page.getByRole('alertdialog', { name: '移除这 2 张照片？' })
+  await remove.click()
+  await expect(dialog.getByRole('button', { name: '取消' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  await expect(remove).toBeFocused()
+  await remove.click()
+  await expect(dialog.locator('img')).toHaveCount(2)
+  await page.mouse.click(10, 10)
+  await expect(dialog).toBeHidden()
+  expect(requests).toHaveLength(0)
+  await remove.click()
+  await page.route('**/api/admin/photos/bulk', route => route.fulfill({
+    status: 503, json: { statusMessage: '移除失败，请重试' }
+  }), { times: 1 })
+  const confirm = dialog.getByRole('button', { name: '确认移除' })
+  await confirm.click()
+  await expect(dialog.getByRole('alert')).toContainText('移除失败')
+  await confirm.click()
+  await expect(dialog).toBeHidden()
+  await expect(page.locator('[data-admin-photo-id]')).toHaveCount(1)
+  expect(requests).toEqual([{ ids: ['remove-0', 'remove-1'], changes: { status: 'deleted' } }])
+})
 
 test('keeps ready cards across combined filters and opens the viewer while admin and detail requests wait', async ({ page, context }) => {
   await page.setViewportSize({ width: 1440, height: 1080 })

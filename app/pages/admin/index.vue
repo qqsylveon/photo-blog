@@ -9,6 +9,7 @@ import { useLikeUpdates } from '~/composables/useLikeUpdates'
 import { useAdminPhotoPublication } from '~/composables/useAdminPhotoPublication'
 import { adminPhotoLibraryKey, useAdminPhotoUploads } from '~/composables/useAdminPhotoUploads'
 import PhotoDropzone from '~/components/admin/PhotoDropzone.vue'
+import PhotoRemovalDialog from '~/components/admin/PhotoRemovalDialog.vue'
 import JournalFilters from '~/components/admin/JournalFilters.vue'
 
 defineOptions({ name: 'AdminPhotoLibrary' })
@@ -24,6 +25,8 @@ const initialThumbnails = import.meta.server || useNuxtApp().isHydrating ? thumb
 const { uploads, uploading, completedIds, run } = useAdminPhotoUploads()
 const { publication, publish } = useAdminPhotoPublication()
 const selected = ref<string[]>([]), busy = ref(false), error = ref(''), message = ref(''), bulkCategory = ref('')
+const removal = shallowRef<AdminPhoto[]>([])
+const removalError = ref('')
 const dropzone = ref<InstanceType<typeof PhotoDropzone> | null>(null)
 const library = ref<HTMLFieldSetElement | null>(null)
 const dragId = ref<string | null>(null)
@@ -105,6 +108,7 @@ const allSelected = computed(() => selectable.value.length > 0 && selectable.val
 const restricted = computed(() => busy.value || uploading.value || loadPending.value || Boolean(loadError.value))
 
 onBeforeRouteLeave(to => {
+  removal.value = []
   // A single-photo edit ends the previous batch, including auto-selected uploads.
   if (to.path.startsWith('/admin/photos/')) selected.value = []
 })
@@ -167,18 +171,32 @@ function uploadFiles(files: File[]) {
 function photoOrientation({ width, height }: NonNullable<AdminPhoto['image']>) {
   return width > height ? '横拍' : width < height ? '竖拍' : '方形'
 }
-async function apply(changes: Record<string, unknown>, ids = visibleSelection.value) {
+function requestRemoval(photo?: AdminPhoto) {
+  if (restricted.value || removal.value.length) return
+  removalError.value = ''
+  // Keep the confirmation preview and the submitted IDs tied to the same selection.
+  const ids = new Set(visibleSelection.value)
+  removal.value = photo ? [photo] : visiblePhotos.value.filter(item => ids.has(item.id))
+}
+async function apply(changes: Record<string, unknown>) {
+  const removing = changes.status === 'deleted'
+  const ids = removing ? removal.value.map(item => item.id) : visibleSelection.value
   if (restricted.value || !ids.length) return
-  if (changes.status === 'deleted' && !window.confirm('移除选中的照片？原始文件仍会保留。')) return
   busy.value = true; error.value = ''; message.value = ''
+  removalError.value = ''
   try {
     await $fetch('/api/admin/photos/bulk', { method: 'POST', body: { ids, changes } })
-    message.value = '已更新 ' + ids.length + ' 张照片'
-    if (changes.status === 'deleted') selected.value = selected.value.filter(id => !ids.includes(id))
+    if (removing) {
+      removal.value = []
+      selected.value = selected.value.filter(id => !ids.includes(id))
+    }
+    message.value = (removing ? '已移除 ' : '已更新 ') + ids.length + ' 张照片'
     await Promise.all([refresh(), refreshNuxtData('admin-settings')])
     selected.value = visibleSelection.value
-  } catch (cause: any) { error.value = cause.data?.statusMessage || '操作失败，请刷新后重试' }
-  finally { busy.value = false }
+  } catch (cause: any) {
+    if (removing && removal.value.length) removalError.value = cause.data?.statusMessage || '移除失败，请重试。'
+    else error.value = cause.data?.statusMessage || '操作失败，请刷新后重试'
+  } finally { busy.value = false }
 }
 async function publishSelected() {
   if (restricted.value || !visibleSelection.value.length) return
@@ -359,7 +377,7 @@ useAdminFeedback(message,error)
         <button class="admin-secondary" :disabled="!visibleSelection.length || !bulkCategory" @click="apply({ categorySlugs: [bulkCategory] })">应用所选分类</button>
       </div>
       <div class="library-actions">
-        <button class="admin-quiet" :disabled="!visibleSelection.length" @click="apply({ status: 'deleted' })">移除所选</button>
+        <button type="button" class="admin-quiet" aria-haspopup="dialog" :disabled="!visibleSelection.length" @click="requestRemoval()">移除所选</button>
         <button class="admin-secondary" :disabled="!visibleSelection.length" @click="apply({ status: 'draft' })">撤回所选</button>
         <button class="admin-primary" :disabled="!visibleSelection.length" @click="publishSelected">发布所选</button>
       </div>
@@ -415,12 +433,14 @@ useAdminFeedback(message,error)
           <div class="admin-row-actions">
             <button class="admin-secondary" @click="navigateTo('/admin/photos/' + photo.id)"><UiIcon name="edit"/>编辑</button>
             <a v-if="photo.status === 'published'" :href="'/gallery?photo=' + photo.id" target="_blank" rel="noopener" class="admin-action-link"><UiIcon name="eye"/>查看</a>
-            <button class="admin-quiet" @click="apply({ status: 'deleted' }, [photo.id])"><UiIcon name="trash"/>移除</button>
+            <button type="button" class="admin-quiet" aria-haspopup="dialog" @click.stop="requestRemoval(photo)"><UiIcon name="trash"/>移除</button>
           </div>
         </div>
       </article>
     </fieldset>
     <UiEmptyState v-else class="admin-empty" art="photos" title="从第一张照片开始。" description="一次选择多张照片，上传后就能慢慢整理。"><button type="button" class="admin-primary" :disabled="uploading || busy" @click="dropzone?.open()"><UiIcon name="upload"/>选择照片</button></UiEmptyState>
+    <PhotoRemovalDialog v-if="removal.length" :photos="removal" :busy="busy" :error="removalError"
+      @cancel="removal = []" @confirm="apply({ status: 'deleted' })" />
     <p v-if="invalidDates" class="admin-error" role="alert">开始日期不能晚于结束日期</p>
     <UiEmptyState v-else-if="!loadError && photos?.length && !visiblePhotos.length && narrowed" class="admin-empty" art="photos"
       title="没有符合条件的照片。" description="试试放宽日期范围，或调整其他筛选条件。">
@@ -588,6 +608,7 @@ useAdminFeedback(message,error)
 .library-filing { flex: 1; }
 .admin-bulk-category select { width: 10rem; min-height: 2.75rem; }
 .library-actions .admin-quiet { color: var(--ui-danger); }
+.admin-quiet[aria-haspopup="dialog"] { touch-action: manipulation; min-height: 44px; }
 .admin-photo-library {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
   margin-top: 1.2rem;
