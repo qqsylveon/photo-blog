@@ -3,10 +3,17 @@ import JournalDoodle from '~/components/ui/JournalDoodle.vue'
 import { onBeforeUnmount, shallowReactive } from 'vue'
 import type { Category, GalleryPage, GalleryPhoto, PhotoContext } from '~/types/content'
 import { galleryOrderKey, mergeGalleryItems } from '~/utils/gallery'
+import { useLikeUpdates } from '~/composables/useLikeUpdates'
+import type { LikeState } from '#shared/types/like'
 
 definePageMeta({ keepalive: true, scrollToTop: false })
 const route = useRoute()
 const pageSize = 24
+// A photo may be in several cached grids and the current filmstrip. Keep one
+// overlay per ID so a slow detail response cannot undo a confirmed click.
+const likes = shallowReactive(new Map<string, LikeState>())
+const updateLike = useLikeUpdates('photo', (id, state) => likes.set(id, state))
+const request = import.meta.server ? useRequestFetch() : $fetch
 const activeCategory = computed(() => typeof route.query.category === 'string' ? route.query.category || undefined : undefined)
 const lightbox = usePhotoLightbox((id, signal) => $fetch<PhotoContext>(`/api/public/photos/${encodeURIComponent(id)}`, {
   query: { category: activeCategory.value }, signal
@@ -16,7 +23,7 @@ const lightboxContext = lightbox.context
 const lightboxOriginScrollY = lightbox.originScrollY
 const galleryReady = ref(false)
 const categories = shallowRef<Category[]>([])
-const fetchPage = (category?: string, cursor?: string) => $fetch<GalleryPage>('/api/public/gallery', {
+const fetchPage = (category?: string, cursor?: string) => request<GalleryPage>('/api/public/gallery', {
   query: { category, cursor, limit: pageSize }
 })
 
@@ -39,6 +46,10 @@ type Feed = ReturnType<typeof createFeed>
 const initial = createFeed(initialCategory)
 const feeds = new Map<string | undefined, Feed>([[initialCategory, initial]])
 const feed = shallowRef(initial)
+const gridPhotos = computed(() => feed.value.photos.map(photo => {
+  const state = likes.get(photo.id)
+  return state ? { ...photo, ...state } : photo
+}))
 
 function receiveFirstPage(target: Feed, page: GalleryPage) {
   if (target === feed.value) categories.value = page.categories
@@ -166,10 +177,10 @@ useSeoMeta({
     <UiEmptyState v-else-if="feed.loadError && !feed.photos.length" art="error" title="照片暂时没有加载出来。" description="连接可能有些慢，重新加载即可继续观看。"><button class="admin-secondary" @click="loadFirstPage(feed)">重新加载照片</button></UiEmptyState>
     <GalleryGrid
       v-else
-      :items="feed.photos"
+      :items="gridPhotos"
       :filtered="Boolean(activeCategory)"
       :interactive="galleryReady"
-      @select="lightbox.openPhoto($event, feed.photos)"
+      @select="lightbox.openPhoto($event, gridPhotos)"
     />
 
     <UiSkeleton v-if="feed.loadingMore" variant="gallery" label="正在加载更多照片" :count="3"/>
@@ -184,6 +195,8 @@ useSeoMeta({
       :open="lightboxOpen"
       :context="lightboxContext"
       :origin-scroll-y="lightboxOriginScrollY"
+      :like-state="lightboxContext ? likes.get(lightboxContext.photo.id) : undefined"
+      :confirm-like="updateLike"
       @close="lightbox.closePhoto"
       @navigate="lightbox.navigatePhoto"
     />

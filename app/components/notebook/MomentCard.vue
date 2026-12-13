@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { topicLabel, formatPostDate } from '#shared/notebook'
 import type { PostLike, PublicPost } from '../../../shared/types/notebook'
-import MomentLike from './MomentLike.vue'
+import LikeButton from '../ui/LikeButton.vue'
 import PostRichBody from './PostRichBody'
 import { excludeLocalViews } from '~/utils/view-preference'
 const props = defineProps<{ post: PublicPost; author: string; avatar?:string; readable: boolean }>()
@@ -44,7 +44,7 @@ onBeforeUnmount(() => { disposed = true; clearTimeout(timer); observer?.disconne
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
         <span data-post-views>{{ total }} 次浏览</span>
       </span>
-      <MomentLike :post="post" @change="emit('like', post.id, $event)" />
+      <LikeButton kind="post" :item="post" :confirm="(id, state) => emit('like', id, state)" />
     </footer>
   </article>
 </template>

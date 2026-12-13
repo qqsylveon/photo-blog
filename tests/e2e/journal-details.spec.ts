@@ -45,12 +45,44 @@ test('viewer presents EXIF as readable illustrated details and keeps the close b
   const close = dialog.getByRole('button',{name:'关闭',exact:true})
   await expect(close.locator('svg')).toBeVisible()
   const panel = dialog.locator('.exif-panel')
+  const parameters = panel.locator(':is([data-field="focus"], [data-field="aperture"], [data-field="shutter"], [data-field="iso"])')
+  await expect(parameters).toHaveCount(4)
+  for (const entry of await parameters.all()) await expect(entry).toHaveCSS('border-top-width', '0px')
+  await expect(page.locator('.gallery-card__caption').first()).not.toContainText('FUJIFILM')
+  await expect(page.locator('.gallery-card__caption').first().locator('[data-photo-likes]')).toContainText('赞')
   expect(await panel.locator('dt svg').count()).toBeGreaterThanOrEqual(1)
   await panel.getByText('2025-12-16 15:42').scrollIntoViewIfNeeded()
   await expect(close).toBeInViewport()
   expect(await panel.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
   await close.click()
   await expect(dialog).toHaveCount(0)
+})
+
+test('a delayed like updates only its original photo after a filmstrip switch', async ({ page }) => {
+  await routeFixtureImages(page)
+  let release!: () => void
+  const pending = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/api/public/photos/winter-1/like', async route => {
+    await pending
+    await route.fulfill({ json: { liked: true, likeCount: 12 } })
+  })
+  await page.goto('/gallery?photo=winter-1')
+  const heart = page.locator('.photo-like')
+  const strip = page.locator('.photo-filmstrip button')
+  try {
+    await heart.click()
+    await expect(heart).toHaveAttribute('aria-busy', 'true')
+    await strip.nth(1).click()
+    await expect(page.locator('.photo-lightbox')).toHaveAttribute('data-active-photo-id', 'winter-2')
+    const previousCount = await heart.textContent()
+    release()
+    await expect(page.locator('[data-photo-id="winter-1"] [data-photo-likes]')).toHaveText('12 赞')
+    await expect(heart).toHaveText(previousCount!)
+    await expect(page.locator('.like-merit')).toHaveCount(0)
+    await strip.first().click()
+    await expect(heart).toHaveText('12 赞')
+    await expect(heart).toHaveAttribute('aria-pressed', 'true')
+  } finally { release() }
 })
 
 test('photo story keeps location, size and categories together with the EXIF', async ({ page, isMobile }) => {

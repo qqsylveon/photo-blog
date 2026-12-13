@@ -3,9 +3,11 @@ import JournalDoodle from '~/components/ui/JournalDoodle.vue'
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch, type PropType } from 'vue'
 
 import type { PhotoContext } from '~/types/content'
+import type { LikeState } from '#shared/types/like'
 import { pageScrollLockKey } from '~/utils/page-scroll-lock'
 import { excludeLocalViews } from '~/utils/view-preference'
 import Icon from '../ui/Icon.vue'
+import LikeButton from '../ui/LikeButton.vue'
 import ExifPanel from './ExifPanel.vue'
 import PhotoFilmstrip from './PhotoFilmstrip.vue'
 import PhotoViewport from './PhotoViewport.vue'
@@ -13,6 +15,8 @@ import PhotoViewport from './PhotoViewport.vue'
 const props = defineProps({
   open: { type: Boolean, required: true },
   context: { type: Object as PropType<PhotoContext | null>, default: null },
+  likeState: Object as PropType<LikeState>,
+  confirmLike: Function as PropType<(id: string, state: LikeState) => void>,
   originScrollY: { type: Number as PropType<number | null>, default: null }
 })
 const emit = defineEmits<{ close: []; navigate: [photoId: string] }>()
@@ -163,12 +167,16 @@ onMounted(() => {
 })
 
 watch(() => props.context?.photo.id, async () => {
+  // Each photo has its own pending vote and animation. Keep keyboard focus
+  // on the replacement button when navigating with the arrow keys.
+  const focusedLike = dialog.value?.querySelector('.photo-like:focus')
   displayedViews.value = props.context?.photo.viewCount ?? 0
   countedPhoto = null
   if (props.context) lastId = props.context.photo.id
   await nextTick()
   if (details.value) details.value.scrollTop = 0
   if (dialog.value) dialog.value.scrollTop = 0
+  if (focusedLike && document.activeElement === document.body) dialog.value?.querySelector<HTMLButtonElement>('.photo-like')?.focus()
   void recordVisiblePhoto()
 }, { immediate: true })
 
@@ -212,6 +220,11 @@ onBeforeUnmount(() => {
       <aside ref="details" class="photo-lightbox__details">
         <div class="photo-lightbox__story">
           <h2>{{ context.photo.title || context.photo.image.alt || '照片' }}</h2>
+          <div class="photo-lightbox__reactions">
+            <p class="photo-lightbox__views"><Icon name="eye" />{{ displayedViews }} 次查看</p>
+            <LikeButton :key="context.photo.id" kind="photo" :confirm="confirmLike"
+              :item="likeState ? { id: context.photo.id, ...likeState } : context.photo" />
+          </div>
           <div v-if="context.photo.location || context.photo.categories.length" class="photo-lightbox__tags">
             <span v-if="context.photo.location"><Icon name="pin" />{{ context.photo.location }}</span>
             <span v-for="category in context.photo.categories" :key="category.slug"># {{ category.name }}</span>
@@ -219,7 +232,7 @@ onBeforeUnmount(() => {
           <p v-if="context.photo.note" class="photo-lightbox__note">{{ context.photo.note }}</p>
         </div>
         <section class="photo-lightbox__facts" aria-label="照片档案">
-          <h3><Icon name="aperture" />照片档案</h3>
+          <h3><Icon name="aperture" />照片档案<JournalDoodle kind="tulips" /></h3>
           <ExifPanel :exif="context.photo.exif" />
           <div class="photo-lightbox__dimensions">
             <span v-if="!context.photo.exif.capturedAt && context.photo.capturedOn">
@@ -228,7 +241,6 @@ onBeforeUnmount(() => {
             <span><Icon name="image" />{{ orientation }} · {{ context.photo.image.width }} × {{ context.photo.image.height }} px</span>
           </div>
         </section>
-        <p class="photo-lightbox__views"><Icon name="eye" />{{ displayedViews }} 次查看<JournalDoodle kind="tulips" /></p>
       </aside>
     </div>
   </Teleport>

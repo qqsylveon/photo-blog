@@ -1,4 +1,5 @@
 import { getContentRepository } from '../../../repositories'
+import { withPhotoLikes } from '../../../services/photo-likes'
 
 export default defineEventHandler(async (event) => {
   const photoId = getRouterParam(event, 'id')
@@ -10,5 +11,6 @@ export default defineEventHandler(async (event) => {
   }
   const context = await getContentRepository().getPhotoContext(photoId, category)
   if (!context) throw createError({ statusCode: 404, statusMessage: '照片不存在' })
-  return context
+  const siblings = withPhotoLikes(event, context.siblings)
+  return { ...context, siblings, photo: siblings[context.index]! }
 })

@@ -88,8 +88,11 @@
 .gallery-category-panel::before { opacity:.56; }
 .gallery-card { border-radius:clamp(.85rem,1.45vw,1.45rem); }
 .gallery-card__caption { align-items:flex-end; font-size:.85rem; }
-.gallery-card__caption span:first-child { text-shadow:0 1px 4px #22382b55; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
-.gallery-card__caption span:last-child { flex:none; }
+.gallery-card__caption > span:first-child { text-shadow:0 1px 4px #22382b55; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.gallery-card__stats, .gallery-card__stats [data-photo-likes] { flex:none; display:inline-flex; align-items:center; gap:.32rem; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.gallery-card__stats { gap:.8rem; }
+.gallery-card__stats .ui-icon { width:1.1em; height:1.1em; fill:#4b202033; }
+.gallery-card__stats .is-liked .ui-icon { color:#ffafbb; fill:currentColor; }
 /* Shared by the gallery and the notebook's full-screen viewer. */
 .photo-lightbox__close, .moment-viewer .moment-viewer__close {
   display:inline-flex; align-items:center; justify-content:center; gap:.65rem;

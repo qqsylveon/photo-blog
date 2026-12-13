@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import JournalDoodle from '~/components/ui/JournalDoodle.vue'
 import NotebookCats from '~/components/notebook/NotebookCats.vue'
-import { usePostLikeUpdates } from '~/composables/usePostLikeUpdates'
+import { useLikeUpdates } from '~/composables/useLikeUpdates'
 import type { PostImage, PostPage, PublicPost } from '../../shared/types/notebook'
 definePageMeta({ keepalive: true, scrollToTop: false })
 const galleryLink = inject('galleryLink', '/gallery')
 const { data: copy } = await useSiteCopy()
 const { data: feed, pending:feedPending, error: loadError, refresh } = await useFetch<PostPage>('/api/public/posts', { lazy:true, default: () => ({ items: [], nextCursor: null }) })
-const updateLike = usePostLikeUpdates((id, state) => {
+const updateLike = useLikeUpdates('post', (id, state) => {
   const items = feed.value.items.map(post => post.id === id ? { ...post, ...state } : post)
   feed.value = { ...feed.value, items }
 })

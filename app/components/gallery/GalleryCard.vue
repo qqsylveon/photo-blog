@@ -2,7 +2,8 @@
 import { computed } from 'vue'
 
 import type { GalleryPhoto } from '~/types/content'
-import { cameraLabel, gridSrcset } from '~/utils/gallery'
+import { gridSrcset } from '~/utils/gallery'
+import Icon from '../ui/Icon.vue'
 import ProgressiveImage from '../ui/ProgressiveImage.vue'
 
 const props = withDefaults(defineProps<{ photo: GalleryPhoto; interactive?: boolean }>(), {
@@ -21,6 +22,7 @@ const cardSrcset = computed(() => gridSrcset(props.photo.image.srcset))
     :data-photo-id="photo.id"
     :style="{ aspectRatio: cardRatio }"
     :aria-label="`查看照片：${photo.image.alt}`"
+    :aria-description="`${photo.viewCount} 次查看，${photo.likeCount ?? 0} 个赞`"
     @click="emit('select', photo.id)"
   >
     <ProgressiveImage
@@ -34,7 +36,10 @@ const cardSrcset = computed(() => gridSrcset(props.photo.image.srcset))
     />
     <span class="gallery-card__caption">
       <span>{{ photo.title || photo.image.alt }}</span>
-      <span>{{ photo.viewCount }} 次查看<span v-if="photo.exif.camera"> · {{ cameraLabel(photo.exif.camera) }}</span></span>
+      <span class="gallery-card__stats">
+        {{ photo.viewCount }} 次查看
+        <span data-photo-likes :class="{ 'is-liked': photo.liked }"><Icon name="heart"/>{{ photo.likeCount ?? 0 }} 赞</span>
+      </span>
     </span>
   </button>
 </template>

@@ -5,6 +5,7 @@ import { defaultSiteCopy, homeQuoteSizes, postTopics } from '../../shared/notebo
 import { MAX_POST_BODY, postDocumentSchema, postDocumentText } from '../../shared/post-document'
 import { aboutRideVariants, type AdminPost, type PostLike, type PostPage, type PublicPost, type SiteCopy } from '../../shared/types/notebook'
 import type { PhotoAsset } from '../../shared/types/admin'
+import { likeVisitor, writeLike } from './likes'
 
 const text = (max: number) => z.string().trim().max(max)
 const copySchema = z.object({
@@ -29,7 +30,6 @@ const postSchema = z.strictObject({
 }).refine(post => post.body.length <= MAX_POST_BODY, { message: '正文最多 10000 字' })
   .refine(post => Boolean(post.body || post.imageIds.length), { message: '请填写正文或添加图片' })
 type PostRow = { payload: string; total: number; like_count: number; liked: number }
-const likeVisitor = (visitor: string) => createHash('sha256').update('post-like:' + visitor).digest('hex')
 // Both lookups use the (post_id, visitor_hash) key. Counts are never editable post content.
 const postSelect = `SELECT p.payload, coalesce(v.total,0) AS total,
   (SELECT count(*) FROM post_likes WHERE post_id=p.id) AS like_count,
@@ -152,7 +152,7 @@ export class NotebookStore {
   }
   publicPost(id: string, visitor?: string): PublicPost | null {
     const row = this.db.prepare(`${postSelect} WHERE p.id=? AND p.status='published' AND p.visibility='public'`)
-      .get(visitor ? likeVisitor(visitor) : null, id) as PostRow | undefined
+      .get(visitor ? likeVisitor('post', visitor) : null, id) as PostRow | undefined
     return row ? this.project(row) : null
   }
   listPublicPosts(cursor?: string, limit = 10, visitor?: string): PostPage {
@@ -164,7 +164,7 @@ export class NotebookStore {
     }
     const rows = this.db.prepare(`${postSelect} WHERE p.status='published' AND p.visibility='public'
       AND (?='' OR p.published_at<? OR (p.published_at=? AND p.id<?)) ORDER BY p.published_at DESC,p.id DESC LIMIT ?`)
-      .all(visitor ? likeVisitor(visitor) : null, date, date, date, id, size + 1) as PostRow[]
+      .all(visitor ? likeVisitor('post', visitor) : null, date, date, date, id, size + 1) as PostRow[]
     const items = rows.slice(0, size).map(row => this.project(row))
     const last = items.at(-1)
     return { items, nextCursor: rows.length > size && last ? Buffer.from(JSON.stringify([last.publishedAt, last.id])).toString('base64url') : null }
@@ -173,11 +173,7 @@ export class NotebookStore {
     return this.transaction(() => {
       const available = this.db.prepare("SELECT 1 FROM posts WHERE id=? AND status='published' AND visibility='public'").get(id)
       if (!available) return null
-      const key = likeVisitor(visitor)
-      if (liked) this.db.prepare('INSERT OR IGNORE INTO post_likes(post_id,visitor_hash) VALUES(?,?)').run(id, key)
-      else this.db.prepare('DELETE FROM post_likes WHERE post_id=? AND visitor_hash=?').run(id, key)
-      const row = this.db.prepare('SELECT count(*) AS total FROM post_likes WHERE post_id=?').get(id) as { total: number }
-      return { likeCount: row.total, liked }
+      return writeLike(this.db, 'post', id, visitor, liked)
     })
   }
   recordView(id: string, visitor: string, now = Date.now()) {

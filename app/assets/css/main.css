@@ -685,6 +685,12 @@ h1 {
   margin-left:.4rem;
   background:linear-gradient(to right,var(--color-line),transparent);
 }
+.photo-lightbox__facts h3 .journal-doodle {
+  order:1;
+  width:2.8rem;
+  height:2.1rem;
+  margin-block:-.4rem;
+}
 .photo-lightbox__dimensions {
   margin-top:clamp(1rem,2.6vh,2rem);
   padding:1rem 1.12rem;
@@ -696,8 +702,17 @@ h1 {
   font-variant-numeric:tabular-nums;
 }
 .photo-lightbox__facts h3 + .photo-lightbox__dimensions { margin-top:0; }
+.photo-lightbox__reactions {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:.6rem 1rem;
+  margin-top:.85rem;
+}
 .photo-lightbox__views {
   display:flex;
+  flex:1;
+  white-space:nowrap;
   align-items:center;
   gap:.55rem;
   margin:0;
@@ -711,7 +726,6 @@ h1 {
   border-bottom:1px solid var(--color-line);
   margin:0 .3rem 0 .6rem;
 }
-.photo-lightbox__views .journal-doodle { order:2; width:3.5rem; }
 
 .exif-panel {
   display:grid;
@@ -743,24 +757,15 @@ h1 {
 }
 
 .photo-lightbox__details .exif-panel {
-  gap:clamp(.7rem,1.5vh,1.25rem);
+  gap:clamp(1rem,2vh,1.45rem) 1.25rem;
 }
 .photo-lightbox__details .exif-panel > div {
   --tint:#74ac99;
-  padding:clamp(.85rem,1.85vh,1.6rem) clamp(.75rem,1.1vw,1.25rem);
-  border-radius:1.12rem;
-  border:1px solid color-mix(in srgb,var(--tint) 18%,transparent);
-  background:color-mix(in srgb,var(--tint) 10%,transparent);
-}
-.photo-lightbox__details .exif-panel :is([data-field=aperture],[data-field=shutter]) {
-  --tint:var(--journal-honey);
 }
 .photo-lightbox__details .exif-panel :is([data-field=camera],[data-field=lens],[data-field=calendar]) {
   grid-column:1 / -1;
   padding:0 0 .48rem 2.95rem;
   position:relative;
-  border:0;
-  background:none;
 }
 .photo-lightbox__details .exif-panel dd {
   font-size:clamp(1.15rem,1.16vw,1.35rem);

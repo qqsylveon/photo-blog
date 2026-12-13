@@ -5,13 +5,13 @@ import { formatPostDate, topicLabel } from '#shared/notebook'
 import JournalFilters from '~/components/admin/JournalFilters.vue'
 import MomentBodyPreview from '~/components/notebook/MomentBodyPreview.vue'
 import MomentBodyWidth from '~/components/notebook/MomentBodyWidth.vue'
-import { usePostLikeUpdates } from '~/composables/usePostLikeUpdates'
+import { useLikeUpdates } from '~/composables/useLikeUpdates'
 import { onPageActive } from '~/utils/active-page'
 import type { AdminPost } from '../../../../shared/types/notebook'
 defineOptions({ name: 'AdminPostLibrary' })
 definePageMeta({ layout: 'admin', middleware: 'admin', keepalive: true, scrollToTop: false })
 const { data: posts,pending:loadPending, refresh, error: loadError } = await useFetch<AdminPost[]>('/api/admin/posts',{key:'admin-posts',lazy:true})
-usePostLikeUpdates((id, { likeCount }) => {
+useLikeUpdates('post', (id, { likeCount }) => {
   if (posts.value) posts.value = posts.value.map(post => post.id === id ? { ...post, likeCount } : post)
 })
 // A like can arrive between SSR and hydration, or on a different device.

@@ -25,6 +25,7 @@ test('likes persist per browser, can be undone and update an open workspace tab'
     await expect(front.locator('html')).toHaveAttribute('data-app-ready', 'true')
     await expect(heart).toHaveAttribute('aria-pressed', 'false')
     await heart.press('Enter')
+    await expect(front.locator(card + ' .like-merit')).toHaveText('功德+1')
     await expect(adminCount).toHaveText('1 赞')
     const saved = await front.reload()
     expect(saved?.headers()['cache-control']).toContain('private')

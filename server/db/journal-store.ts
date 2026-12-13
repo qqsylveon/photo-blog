@@ -15,6 +15,8 @@ import { publicGalleryImage } from '../media/public-gallery-image'
 import { assertMediaId } from '../media/media-keys'
 import type { GalleryPhoto, PublicExif, PublicSettings } from '../../app/types/content'
 import type { AdminCategory, AdminPhoto, AdminSettings, PhotoAsset } from '../../shared/types/admin'
+import type { LikeState } from '../../shared/types/like'
+import { likeVisitor, writeLike } from './likes'
 
 const text = (max: number) => z.string().trim().max(max)
 const updateSchema = z.object({
@@ -41,6 +43,11 @@ export class JournalStore {
         'CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY,admin_id TEXT NOT NULL REFERENCES admins(id),expires_at INTEGER NOT NULL);',
         'CREATE TABLE IF NOT EXISTS photo_view_totals(photo_id TEXT PRIMARY KEY,total INTEGER NOT NULL DEFAULT 0);',
         'CREATE TABLE IF NOT EXISTS photo_view_dedup(key TEXT PRIMARY KEY,expires_at INTEGER NOT NULL);',
+        `CREATE TABLE IF NOT EXISTS photo_likes(
+          photo_id TEXT NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+          visitor_hash TEXT NOT NULL,
+          PRIMARY KEY(photo_id,visitor_hash)
+        ) WITHOUT ROWID;`,
         'CREATE INDEX IF NOT EXISTS view_expiry ON photo_view_dedup(expires_at);',
         "CREATE INDEX IF NOT EXISTS photo_content_hash ON photos(json_extract(payload,'$.contentHash'));"
       ].join('\n'))
@@ -109,6 +116,7 @@ export class JournalStore {
     Object.assign(photo, change, { updatedAt: new Date().toISOString() })
     if (alt !== undefined && photo.image) photo.image.alt = alt
     if (photo.status === 'published' && !wasPublished) photo.publishedAt = photo.updatedAt
+    if (nextStatus === 'deleted') this.db.prepare('DELETE FROM photo_likes WHERE photo_id=?').run(id)
     this.writePhoto(photo); return photo
   }
   updatePhoto(id: string, input: unknown): AdminPhoto { return this.transaction(() => this.updateOne(id, input)) }
@@ -216,6 +224,24 @@ export class JournalStore {
     return { heroMode: settings.heroMode, heroPhoto, lastValidHeroPhoto: heroPhoto }
   }
   viewTotal(id: string): number { return (this.db.prepare('SELECT total FROM photo_view_totals WHERE photo_id=?').get(id) as { total: number } | undefined)?.total ?? 0 }
+  photoLikes(ids: string[], visitor?: string): Map<string, LikeState> {
+    // One indexed lookup for the whole page or filmstrip, including galleries
+    // larger than SQLite's parameter limit. No likes are stored in the photo JSON.
+    const rows = this.db.prepare(`
+      SELECT photo_id, count(*) AS total, max(visitor_hash = ?) AS liked
+      FROM photo_likes WHERE photo_id IN (SELECT value FROM json_each(?))
+      GROUP BY photo_id
+    `).all(visitor ? likeVisitor('photo', visitor) : null, JSON.stringify(ids)) as
+      { photo_id: string; total: number; liked: number | null }[]
+    return new Map(rows.map(row => [row.photo_id, { likeCount: row.total, liked: Boolean(row.liked) }]))
+  }
+  setPhotoLike(id: string, visitor: string, liked: boolean): LikeState | null {
+    return this.transaction(() => {
+      const photo = this.getPhoto(id)
+      if (photo?.status !== 'published' || photo.processingStatus !== 'ready' || !photo.image) return null
+      return writeLike(this.db, 'photo', id, visitor, liked)
+    })
+  }
   recordView(photoId: string, visitor: string, now = Date.now()) {
     const photo = this.getPhoto(photoId)
     if (photo?.status !== 'published' || photo.processingStatus !== 'ready' || !photo.image) throw new Error('照片不存在')

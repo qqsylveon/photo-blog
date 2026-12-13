@@ -12,6 +12,7 @@ export type PhotoAsset = {
   cloud?: { provider: 'oss'; version: string; publication?: string }
 }
 export type AdminPhoto = PhotoAsset & {
+  likeCount?: number
   title: string
   capturedOn: string
   location: string

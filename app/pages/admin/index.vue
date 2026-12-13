@@ -5,6 +5,7 @@ import { defaultGalleryOrder, orderGalleryPhotos, type GalleryOrder } from '#sha
 import { thumbnailSrc } from '#shared/media'
 import { announceGalleryOrder, cameraLabel } from '~/utils/gallery'
 import { thumbnailLimit, useThumbnailQueue } from '~/composables/useThumbnailQueue'
+import { useLikeUpdates } from '~/composables/useLikeUpdates'
 import { useAdminPhotoPublication } from '~/composables/useAdminPhotoPublication'
 import { adminPhotoLibraryKey, useAdminPhotoUploads } from '~/composables/useAdminPhotoUploads'
 import PhotoDropzone from '~/components/admin/PhotoDropzone.vue'
@@ -13,6 +14,9 @@ import JournalFilters from '~/components/admin/JournalFilters.vue'
 defineOptions({ name: 'AdminPhotoLibrary' })
 definePageMeta({ layout: 'admin', middleware: 'admin', keepalive: true, scrollToTop: false })
 const { data: photos, pending: loadPending, error: loadError, refresh } = await useFetch<AdminPhoto[]>('/api/admin/photos', { key: adminPhotoLibraryKey, lazy: true })
+useLikeUpdates('photo', (id, { likeCount }) => {
+  if (photos.value) photos.value = photos.value.map(photo => photo.id === id ? { ...photo, likeCount } : photo)
+})
 const { data: categories } = await useFetch<AdminCategory[]>('/api/admin/categories', { key: 'photo-category-options', lazy: true })
 const { data: orderData, error: orderError, refresh: reloadOrder } = await useFetch<{ galleryOrder: GalleryOrder }>('/api/admin/settings/gallery-order', { lazy: true })
 const thumbnails = useThumbnailQueue()
@@ -44,7 +48,30 @@ const order = computed(() => orderData.value?.galleryOrder ?? defaultGalleryOrde
 const manual = computed(() => order.value === 'manual')
 const libraryPhotos = computed(() => orderGalleryPhotos(photos.value ?? [], order.value))
 const camera = ref(''), location = ref(''), category = ref('')
-const narrowed = computed(() => Boolean(camera.value || location.value || category.value))
+const dateModes = [{ value: 'day', label: '单日' }, { value: 'range', label: '区间' }] as const
+const dateMode = ref<'day' | 'range'>('day')
+const start = ref(''), end = ref('')
+const exifFilter = ref<'' | 'empty' | 'time' | 'camera' | 'exposure'>('')
+const invalidDates = computed(() => dateMode.value === 'range' && !!end.value && start.value > end.value)
+const narrowed = computed(() => Boolean(camera.value || location.value || category.value || start.value || end.value || exifFilter.value))
+function matchesDate(photo: AdminPhoto) {
+  // Match the date printed on the card, including manual corrections. Comparing
+  // ISO calendar days as strings avoids shifting the date to another time zone.
+  if (!start.value && !end.value) return true
+  const day = photo.capturedOn
+  if (!day || invalidDates.value) return false
+  if (dateMode.value === 'day') return day === start.value
+  return (!start.value || day >= start.value) && (!end.value || day <= end.value)
+}
+function matchesExif({ exif }: AdminPhoto) {
+  switch (exifFilter.value) {
+    case 'empty': return !exif || !Object.values(exif).some(Boolean)
+    case 'time': return !exif?.capturedAt
+    case 'camera': return !exif?.camera?.trim()
+    case 'exposure': return !exif?.aperture || !exif.shutter || !exif.iso || !exif.focalLengthMm
+    default: return true
+  }
+}
 const modelOf = (photo: AdminPhoto) => cameraLabel(photo.exif?.camera) || ''
 const placeOf = (photo: AdminPhoto) => photo.location?.trim() || ''
 function uniqueValues(read: (photo: AdminPhoto) => string) {
@@ -66,6 +93,7 @@ const stats = computed(() => {
 })
 const visiblePhotos = computed(() => libraryPhotos.value.filter(photo =>
   (filter.value === 'all' || photo.status === filter.value) &&
+  matchesDate(photo) && matchesExif(photo) &&
   (!camera.value || modelOf(photo) === camera.value) &&
   (!location.value || placeOf(photo) === location.value) &&
   (!category.value || (category.value === '_none' ? !photo.categorySlugs?.length : photo.categorySlugs?.includes(category.value)))
@@ -81,12 +109,19 @@ onBeforeRouteLeave(to => {
   if (to.path.startsWith('/admin/photos/')) selected.value = []
 })
 
-watch([filter, camera, location, category], () => {
+watch(dateMode, mode => { if (mode === 'day') end.value = '' }, { flush: 'sync' })
+watch([filter, camera, location, category, dateMode, start, end, exifFilter], () => {
   selected.value = []
   dragId.value = null
 }, { flush: 'sync' })
-function clearFilters() {
+function clearDetails() {
   camera.value = location.value = category.value = ''
+  exifFilter.value = ''
+  start.value = end.value = ''
+  dateMode.value = 'day'
+}
+function clearFilters() {
+  clearDetails()
   filter.value = 'all'
 }
 async function setOrder(galleryOrder: GalleryOrder) {
@@ -115,7 +150,7 @@ function toggleCard(photo: AdminPhoto, event: MouseEvent) {
 }
 watch(uploading, active => {
   if (active || !completedIds.value.length) return
-  camera.value = location.value = category.value = ''
+  clearDetails()
   if (filter.value === 'published') filter.value = 'draft'
   selected.value = completedIds.value
   completedIds.value = []
@@ -278,6 +313,28 @@ useAdminFeedback(message,error)
           <option value="_none">未分类</option>
         </select>
       </label>
+      <label>
+        <span><UiIcon name="aperture"/>EXIF 信息</span>
+        <select v-model="exifFilter" aria-label="按 EXIF 信息筛选">
+          <option value="">全部照片</option>
+          <option value="empty">无 EXIF</option>
+          <option value="time">缺拍摄时间</option>
+          <option value="camera">缺相机型号</option>
+          <option value="exposure">拍摄参数不全</option>
+        </select>
+      </label>
+      <div class="library-date">
+        <span><UiIcon name="calendar"/>拍摄日期</span>
+        <JournalFilters aria-label="日期筛选方式" :options="dateModes" v-model="dateMode" :disabled="busy"/>
+        <div class="library-dates">
+          <input type="date" v-model="start" :aria-label="dateMode === 'day' ? '指定拍摄日期' : '开始日期'"
+            :max="end || undefined" :aria-invalid="invalidDates">
+          <template v-if="dateMode === 'range'">
+            <span>至</span>
+            <input type="date" v-model="end" aria-label="结束日期" :min="start || undefined" :aria-invalid="invalidDates">
+          </template>
+        </div>
+      </div>
       <div class="library-results">
         <span aria-live="polite">找到 <strong>{{ visiblePhotos.length }}</strong> 张</span>
         <button class="admin-quiet" type="button" :disabled="!narrowed && filter === 'all'" @click="clearFilters">重置筛选</button>
@@ -345,7 +402,10 @@ useAdminFeedback(message,error)
         </label>
         <span class="admin-photo-status" :data-status="photo.status">{{ photo.status === 'published' ? '已发布' : '草稿' }}</span>
         <div class="admin-photo-fields">
-          <h2 :id="'admin-photo-title-' + photo.id">{{ photo.title || '未命名照片' }}</h2>
+          <div class="library-photo-heading">
+            <h2 :id="'admin-photo-title-' + photo.id">{{ photo.title || '未命名照片' }}</h2>
+            <span v-if="photo.status === 'published' || photo.likeCount" data-photo-likes><UiIcon name="heart"/>{{ photo.likeCount ?? 0 }} 赞</span>
+          </div>
           <p v-if="photo.capturedOn || photo.location" class="admin-meta">{{ [photo.capturedOn, photo.location].filter(Boolean).join(' · ') }}</p>
           <div v-if="photo.image && photo.image.width > 0 && photo.image.height > 0" class="admin-photo-dimensions">
             <span class="admin-photo-dimensions__frame" aria-hidden="true" :data-orientation="photoOrientation(photo.image)" />
@@ -361,8 +421,9 @@ useAdminFeedback(message,error)
       </article>
     </fieldset>
     <UiEmptyState v-else class="admin-empty" art="photos" title="从第一张照片开始。" description="一次选择多张照片，上传后就能慢慢整理。"><button type="button" class="admin-primary" :disabled="uploading || busy" @click="dropzone?.open()"><UiIcon name="upload"/>选择照片</button></UiEmptyState>
-    <UiEmptyState v-if="!loadError && photos?.length && !visiblePhotos.length && narrowed" class="admin-empty" art="photos"
-      title="没有符合条件的照片。" description="试试更换相机、地点或分类。">
+    <p v-if="invalidDates" class="admin-error" role="alert">开始日期不能晚于结束日期</p>
+    <UiEmptyState v-else-if="!loadError && photos?.length && !visiblePhotos.length && narrowed" class="admin-empty" art="photos"
+      title="没有符合条件的照片。" description="试试放宽日期范围，或调整其他筛选条件。">
       <button type="button" class="admin-secondary" @click="clearFilters">清除所有筛选</button>
     </UiEmptyState>
     <UiEmptyState v-else-if="!loadError && photos?.length && !visiblePhotos.length" class="admin-empty" art="photos"
@@ -461,7 +522,7 @@ useAdminFeedback(message,error)
 .library-order small { color: var(--color-muted); font-size: .8rem; }
 .library-filters {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, .85fr) auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, .9fr) minmax(0, 1fr);
   gap: 1rem;
   width: 100%;
   min-width: 0;
@@ -476,10 +537,26 @@ useAdminFeedback(message,error)
 .library-filters label > span { font-size: .86rem; font-weight: 550; }
 .library-filters select { width: 100%; min-height: 2.7rem; text-overflow: ellipsis; }
 .library-filters .ui-icon, .library-order .ui-icon { color: var(--color-accent); width: 1.1rem; height: 1.1rem; }
+.library-date, .library-date > span, .library-dates, .library-results {
+  display: flex; align-items: center; gap: .8rem; min-width: 0;
+}
+.library-date { grid-column: 1 / -2; flex-wrap: wrap; }
+.library-date > span { gap: .45rem; font-size: .86rem; font-weight: 550; }
+.library-date :deep(.admin-status-filter) { padding: .16rem; }
+.library-date :deep(.admin-status-filter button) { min-height: 2.15rem; padding: .3rem .85rem; font-size: .88rem; }
+.library-dates { gap: .55rem; color: var(--color-muted); font-size: .9rem; }
+.library-filters .library-dates input[type="date"] {
+  width: 11rem; min-width: 0; min-height: 2.7rem;
+  padding: .48rem .7rem; border-radius: .95rem; font-size: .94rem;
+  font-variant-numeric: tabular-nums;
+}
+.library-dates input::-webkit-calendar-picker-indicator { cursor: pointer; opacity: .72; }
+.library-dates input[aria-invalid="true"] { border-color: var(--ui-danger); }
 .library-results {
-  display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; justify-content: flex-end; gap: .4rem;
   color: var(--color-muted); font-size: .88rem; font-variant-numeric: tabular-nums;
 }
+.library-results > * { white-space: nowrap; }
 .library-results strong { font-size: 1rem; color: var(--color-text); }
 .library-results button { font-size: .88rem; min-height: 2.7rem; }
 .admin-photo-library :deep(.image-placeholder::after) { animation-delay: .25s; }
@@ -552,6 +629,13 @@ useAdminFeedback(message,error)
 .library-pick .admin-selection-label { font-size: .78rem; padding-inline-end: .25rem; }
 .admin-photo-fields { display: flex; flex-direction: column; flex: 1; gap: .45rem; padding: .85rem .55rem .25rem; border: 0; }
 .admin-photo-fields .admin-meta { font-size: .84rem; overflow-wrap: anywhere; margin: 0; }
+.library-photo-heading { display: flex; align-items: baseline; justify-content: space-between; gap: .45rem; }
+.library-photo-heading h2 { min-width: 0; overflow-wrap: anywhere; }
+.library-photo-heading [data-photo-likes] {
+  display: inline-flex; align-items: center; gap: .25rem; white-space: nowrap;
+  color: var(--color-muted); font-size: .82rem; font-variant-numeric: tabular-nums;
+}
+.library-photo-heading .ui-icon { width: 1rem; height: 1rem; fill: currentColor; color: color-mix(in srgb, var(--journal-blossom) 64%, var(--color-text)); }
 .admin-photo-fields .admin-row-actions { margin-top: auto; padding-top: .5rem; gap: .3rem; }
 .admin-photo-fields .admin-row-actions > * { gap: .35rem; padding-inline: .55rem; font-size: .88rem; }
 .admin-photo-fields .admin-row-actions .admin-quiet { margin-left: auto; }
@@ -577,6 +661,8 @@ useAdminFeedback(message,error)
 .admin-photo-dimensions__orientation { border-inline-start: 1px solid var(--color-line); padding-inline-start: .5rem; }
 
 @media (max-width: 1060px) {
+  .library-date { grid-column: 1 / -1; }
+  .library-results { grid-column: 1 / -1; justify-content: space-between; }
   .library-intake { grid-template-columns: minmax(0, 1fr); gap: .8rem; }
   .admin-stats { padding: .9rem; gap: .65rem; }
   .admin-photo-stat { display: flex; flex-wrap: wrap; justify-content: center; gap: .4rem; }
@@ -585,8 +671,10 @@ useAdminFeedback(message,error)
 }
 @media (max-width: 740px) {
   .library-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; padding: .9rem; }
-  .library-filters label:nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
-  .library-results { grid-column: 1 / -1; flex-direction: row; }
+  .library-date { justify-content: space-between; gap: .6rem; }
+  .library-dates { width: 100%; gap: .4rem; }
+  .library-filters .library-dates input[type="date"] { flex: 1; width: 0; padding: .35rem .45rem; font-size: .88rem; }
+  .library-dates input::-webkit-date-and-time-value { text-align: left; min-height: 1.5em; }
   .library-order { width: 100%; justify-content: space-between; gap: .4rem; }
   .library-intake .photo-dropzone { display: grid; grid-template-columns: auto 1fr; gap: .65rem; padding: 1.25rem; }
   .library-intake :deep(.upload-scene) { width: clamp(4.5rem, 22vw, 8rem); }

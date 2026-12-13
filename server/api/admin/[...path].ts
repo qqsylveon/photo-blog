@@ -14,10 +14,15 @@ import { getNotebookStore } from '../../utils/notebook'
 import { createProfileAvatar, normalizeProfileAvatar } from '../../media/profile-avatar'
 import { MAX_PHOTO_BYTES, PHOTO_FORMATS } from '../../../shared/media'
 import { readPhotoUpload } from '../../media/read-photo-upload'
-import type { PhotoPublicationEvent } from '../../../shared/types/admin'
+import type { AdminPhoto, PhotoPublicationEvent } from '../../../shared/types/admin'
 
 let processing = false
 const loginSchema = z.object({ username: z.string().trim().min(1).max(60), password: z.string().min(1).max(128) })
+
+function libraryPhotos(photos: AdminPhoto[]) {
+  const counts = getJournalStore().photoLikes(photos.map(photo => photo.id))
+  return photos.map(photo => ({ ...libraryPhoto(photo), likeCount: counts.get(photo.id)?.likeCount ?? 0 }))
+}
 
 function adminError(error: unknown) {
   if (error instanceof DuplicatePhotoError) return createError({ statusCode: 409, statusMessage: error.message, data: { duplicate: true, existingPhoto: error.existingPhoto } })
@@ -118,7 +123,7 @@ export default defineEventHandler(async event => {
     }
     if (path[0] === 'photos') {
       const id = path[1]
-      if (!id && method === 'GET') return store.listPhotos().map(libraryPhoto)
+      if (!id && method === 'GET') return libraryPhotos(store.listPhotos())
       if (id === 'bulk' && method === 'POST') {
         const idsSchema = z.array(z.string().trim().min(1).max(100)).min(1).max(1000).refine(ids => new Set(ids).size === ids.length)
         const body = z.object({ ids: idsSchema, changes: z.record(z.string(), z.unknown()) }).strict().parse(await readBody(event))
@@ -151,7 +156,7 @@ export default defineEventHandler(async event => {
       }
       if (id === 'order' && method === 'PUT') {
         const body = z.object({ ids: z.array(z.string()).max(100000) }).strict().parse(await readBody(event))
-        return store.reorderPhotos(body.ids).map(libraryPhoto)
+        return libraryPhotos(store.reorderPhotos(body.ids))
       }
       if (id && path.length === 2) {
         const photo = store.getPhoto(id)

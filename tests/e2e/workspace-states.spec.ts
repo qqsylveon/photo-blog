@@ -100,6 +100,40 @@ test('keeps ready cards across combined filters and opens the viewer while admin
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
 })
 
+test('filters the displayed capture day, inclusive ranges and missing EXIF without losing ready cards', async ({ page }) => {
+  await login(page)
+  await page.goto('/admin/posts')
+  const image = { src: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"/>', width: 600, height: 900, alt: '样片' }
+  const photos = ['2026-05-31', '2026-06-01', '2026-06-01', '2026-06-02', '2026-06-03'].map((capturedOn, i) => ({
+    id: 'date-' + i, title: '照片' + i, status: i === 2 ? 'draft' : 'published', processingStatus: 'ready',
+    capturedOn, image, exif: i === 2 ? { camera: 'Canon', capturedAt: '2026-06-01T00:05:00+08:00' } : {}
+  }))
+  await page.route('**/api/admin/photos', route => route.fulfill({ json: photos }))
+  await page.getByRole('link', { name: '照片', exact: true }).click()
+  const visible = page.locator('.admin-photo-card:visible')
+  await expect(visible).toHaveCount(5)
+  await page.getByLabel('指定拍摄日期').fill('2026-06-01')
+  await expect(visible).toHaveCount(2)
+  await page.getByLabel('全选可用照片').check()
+  await page.getByLabel('按 EXIF 信息筛选').selectOption({ label: '无 EXIF' })
+  await expect(visible).toHaveCount(1)
+  await expect(visible).toHaveAttribute('data-admin-photo-id', 'date-1')
+  await expect(page.locator('.library-selection')).toContainText('已选 0 张')
+  await page.getByRole('button', { name: '区间', exact: true }).click()
+  await expect(page.getByLabel('开始日期')).toHaveValue('2026-06-01')
+  await page.getByLabel('结束日期').fill('2026-06-02')
+  await expect(visible).toHaveCount(2)
+  expect((await visible.locator('h2').allTextContents()).sort()).toEqual(['照片1', '照片3'])
+  await page.setViewportSize({ width: 375, height: 812 })
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
+  await page.getByLabel('开始日期').fill('2026-06-03')
+  await expect(page.getByText('开始日期不能晚于结束日期')).toBeVisible()
+  await expect(visible).toHaveCount(0)
+  await page.getByRole('button', { name: '重置筛选' }).click()
+  await expect(visible).toHaveCount(5)
+  await expect(page.getByLabel('指定拍摄日期')).toHaveValue('')
+})
+
 test('loads photo counts before showing numbers and selects cards only in the current filter', async ({ page }) => {
   await login(page)
   await page.getByRole('link', { name: '动态', exact: true }).click()

@@ -13,6 +13,31 @@ const store = () => { const db = new JournalStore(':memory:', false); stores.pus
 const asset = (id: string) => ({ id, processingStatus: 'ready' as const, originalKey: `${id}.original`, image: { src: `/media/${id}/1280.webp`, srcset: '', width: 800, height: 1200, alt: id }, exif: { camera: 'SONY', capturedAt: '2026-08-19T12:37:12+08:00' } })
 
 describe('independent photos', () => {
+  it('keeps hearts per published photo and browser, independent of photo edits and views', () => {
+    const db = store()
+    db.createPhoto(asset('a'))
+    db.createPhoto(asset('b'))
+    expect(db.setPhotoLike('a', 'one', true)).toBeNull()
+    expect(db.setPhotoLike('missing', 'one', true)).toBeNull()
+    db.updatePhotos(['a', 'b'], { status: 'published' })
+    for (let i = 0; i < 3; i++) expect(db.setPhotoLike('a', 'one', true)).toEqual({ liked: true, likeCount: 1 })
+    expect(db.setPhotoLike('a', 'two', false)).toEqual({ liked: false, likeCount: 1 })
+    expect(db.setPhotoLike('a', 'two', true)).toEqual({ liked: true, likeCount: 2 })
+    db.updatePhoto('a', { title: '新标题' })
+    expect(db.photoLikes(['a', 'b'], 'one').get('a')).toEqual({ liked: true, likeCount: 2 })
+    expect(db.photoLikes(['a'], 'three').get('a')).toEqual({ liked: false, likeCount: 2 })
+    expect(db.photoLikes(['b'], 'one').size).toBe(0)
+    expect(db.setPhotoLike('a', 'one', false)).toEqual({ liked: false, likeCount: 1 })
+    expect(db.photoLikes(['a'], 'two').get('a')).toEqual({ liked: true, likeCount: 1 })
+    expect(db.viewTotal('a')).toBe(0)
+    expect(db.getPhoto('a')).not.toHaveProperty('likeCount')
+    db.updatePhoto('a', { status: 'draft' })
+    expect(db.setPhotoLike('a', 'two', false)).toBeNull()
+    db.updatePhoto('a', { status: 'deleted' })
+    expect(db.setPhotoLike('a', 'two', true)).toBeNull()
+    expect(db.photoLikes(['a']).size).toBe(0)
+  })
+
   it('syncs only identified EXIF fields and keeps an address within the same district', () => {
     const db = store()
     db.createPhoto(asset('a'))

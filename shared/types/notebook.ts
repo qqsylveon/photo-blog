@@ -1,5 +1,6 @@
 import type { PublicImage } from '../../app/types/content'
 import type { PostDocument } from '../post-document'
+import type { LikeState } from './like'
 export const aboutRideVariants = ['pelican-fast', 'pelican', 'cyclist'] as const
 export type AboutRideVariant = typeof aboutRideVariants[number]
 export type SiteCopy = {
@@ -9,7 +10,7 @@ export type SiteCopy = {
 }
 export type PostImage = { id: string; image: PublicImage }
 type PostContent = { id: string; title: string; body: string; bodyDoc?: PostDocument; topic: string; topicLabel?: string; images: PostImage[]; publishedAt: string; updatedAt: string; viewCount: number; likeCount: number }
-export type PostLike = { likeCount: number; liked: boolean }
+export type PostLike = LikeState
 export type PublicPost = PostContent & { liked: boolean }
 export type AdminPost = PostContent & { imageIds: string[]; status: 'draft' | 'published' | 'deleted'; visibility: 'public' | 'private'; createdAt: string }
 export type PostPage = { items: PublicPost[]; nextCursor: string | null }
