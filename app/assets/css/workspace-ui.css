@@ -229,6 +229,22 @@
   .gallery-invitation h1 { letter-spacing:.02em; --home-quote-base-size:clamp(1.25rem,6vw,1.65rem); }
   .moment-card,.admin-photo-card,.admin-moment-item { -webkit-backdrop-filter:blur(4px); backdrop-filter:blur(4px); }
 }
+/* Keep the night sky continuous behind the controls. Reinstate glass once
+   photos or text can scroll under the sticky header. */
+@media (prefers-reduced-motion:no-preference) {
+  /* Fade the tint without rebuilding a full-width blur at every radius. */
+  .site-header { transition:background-color 260ms ease,border-color 260ms ease; }
+  :where(html[data-theme="dark"][data-ambient-enabled="on"]) .site-header:where(:not(.site-header--scrolled)) {
+    background:transparent;
+    border-bottom-color:transparent;
+    -webkit-backdrop-filter:none;
+    backdrop-filter:none;
+  }
+  /* A quick theme change followed by navigation must show the blades immediately. */
+  .site-shell:has(> .route-curtain[data-target="gallery"][data-state="covered"]) > .site-header { transition:none; }
+  :where(html[data-theme="dark"]) .site-brand { text-shadow:0 1px 3px #0b151b,0 0 6px #0b151b; }
+  :where(html[data-theme="dark"][data-ambient-enabled="on"]) .site-footer { border-top-color:transparent; }
+}
 @media(prefers-reduced-motion:reduce) {
   .home-page #gallery-invitation-title { animation:none!important; opacity:1; transform:none; }
   .moment-card,.admin-moment-item,.admin-photo-card,.admin-primary,.admin-secondary,.admin-action-link,.gallery-more button,.moments-more { transform:none!important; }

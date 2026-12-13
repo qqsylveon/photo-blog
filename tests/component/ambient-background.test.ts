@@ -41,6 +41,7 @@ it('samples primary mouse movement and keeps night clicks limited to active empt
     click()
     expect(renderer.interact).toHaveBeenLastCalledWith(215, 127, expect.any(Number), true)
     const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    const lastVisibleTime = renderer.draw.mock.lastCall![0]
     renderer.draw.mockClear()
     renderer.resize.mockClear()
     renderer.setTheme.mockClear()
@@ -53,10 +54,12 @@ it('samples primary mouse movement and keeps night clicks limited to active empt
     expect(renderer.draw).not.toHaveBeenCalled()
     click()
     move()
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 60000)
     hidden.mockReturnValue(false)
     document.dispatchEvent(new Event('visibilitychange'))
     await nextTick()
-    expect(renderer.draw).toHaveBeenCalledOnce()
+    expect(renderer.draw).toHaveBeenCalledExactlyOnceWith(lastVisibleTime)
+    clock.mockRestore()
     expect(renderer.setTheme).not.toHaveBeenCalled()
     expect(wrapper.get('canvas').attributes('data-running')).toBe('true')
     media.matches = true

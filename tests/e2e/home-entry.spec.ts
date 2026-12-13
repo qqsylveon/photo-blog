@@ -157,6 +157,28 @@ for(const theme of ['light','dark'])test('crossfades a themed first-paint atmosp
   }finally{release()}
 })
 
+test('shows the same night sky behind the header until content scrolls under it', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference', colorScheme: 'dark' })
+  await page.goto('/')
+  const header = page.locator('.site-header')
+  const canvas = page.locator('[data-ambient-background]')
+  const clear = 'rgba(0, 0, 0, 0)'
+  await expect(canvas).toHaveAttribute('data-scene', 'night')
+  await expect(header).toHaveCSS('background-color', clear)
+  await expect(header).toHaveCSS('backdrop-filter', 'none')
+  await expect(header).toHaveCSS('border-bottom-color', clear)
+  expect((await canvas.boundingBox())!.y).toBe(0)
+  await page.goto('/gallery')
+  await expect(canvas).toHaveAttribute('data-running', 'true')
+  await expect(header).toHaveCSS('background-color', clear)
+  await page.evaluate(() => window.scrollTo({ top: 240, behavior: 'instant' }))
+  await expect(header).not.toHaveCSS('background-color', clear)
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
+  await expect(header).toHaveCSS('background-color', clear)
+  await page.getByRole('button', { name: '背景特效' }).click()
+  await expect(header).not.toHaveCSS('background-color', clear)
+})
+
 test('keeps the original canvas blend when a hidden tab resumes in either theme', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await page.goto('/')

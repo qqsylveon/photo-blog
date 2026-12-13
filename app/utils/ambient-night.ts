@@ -56,50 +56,68 @@ const dust = Array.from({ length: 680 }, (_, i) => {
   }
 })
 
-// Bake the distant sky once per orientation. Broad gas, bright filaments and
-// absorbing dust follow different folds so the band can break into wisps.
-function createStarCloud(portrait: boolean) {
-  const canvas = document.createElement('canvas')
-  const w = canvas.width = portrait ? 192 : 384, h = canvas.height = portrait ? 384 : 240
-  const ctx = canvas.getContext('2d')!
-  const image = ctx.createImageData(w, h)
+type StarCloud = { portrait: boolean, haze: HTMLCanvasElement, wisps: HTMLCanvasElement }
+
+// Build in small batches so a first visit never has to generate every octave
+// and shade every pixel in the same animation frame.
+function* createStarCloud(portrait: boolean): Generator<void, StarCloud> {
+  const w = portrait ? 192 : 384, h = portrait ? 384 : 240
+  function layer() {
+    const canvas = document.createElement('canvas')
+    canvas.width = w; canvas.height = h
+    const ctx = canvas.getContext('2d')!, image = ctx.createImageData(w, h)
+    return { pixels: image.data, finish() { ctx.putImageData(image, 0, 0); return canvas } }
+  }
+  const haze = layer(), wisps = layer()
   const field = new Float32Array(w * h)
   for (const size of [48, 24, 12, 6, 3, 1]) {
     const columns = Math.ceil(w / size) + 1
-    const samples = Float32Array.from({ length: columns * (Math.ceil(h / size) + 1) }, (_, i) => noise(i + size * 391) - .5)
+    const samples = new Float32Array(columns * (Math.ceil(h / size) + 1))
+    for (let i = 0; i < samples.length; i++) {
+      samples[i] = noise(i + size * 391) - .5
+      if (i % 8192 === 8191) yield
+    }
+    const blend = Float32Array.from({ length: size }, (_, i) => ambientReveal(i, 0, size))
     const weight = (size / 48) ** .35
     for (let y = 0; y < h; y++) {
-      const row = Math.floor(y / size) * columns, v = ambientReveal(y % size, 0, size)
+      const row = Math.floor(y / size) * columns, v = blend[y % size]!
       for (let x = 0; x < w; x++) {
-        const i = row + Math.floor(x / size), u = ambientReveal(x % size, 0, size)
+        const i = row + Math.floor(x / size), u = blend[x % size]!
         const a = samples[i]! * (1 - u) + samples[i + 1]! * u
         const b = samples[i + columns]! * (1 - u) + samples[i + columns + 1]! * u
         field[y * w + x]! += weight * (a * (1 - v) + b * v)
       }
+      if (y % 24 === 23) yield
     }
   }
   const falloff = (distance: number) => Math.exp(-distance * distance)
   for (let i = 0; i < field.length; i++) {
     const x = i % w / w, y = Math.floor(i / w) / h
     const gas = field[i]!, fold = field[field.length - 1 - i]!
-    const d = y - band(x) + fold * .088
+    const distance = y - band(x), d = distance + fold * .088
     const width = .15 + .05 * Math.sin(13 * x + fold)
     const veil = falloff(d / (width * 1.65))
     const rift = falloff((d + gas * .048 + .026 * Math.sin(x * 19)) / .038)
     const rim = falloff((d - .064 - .045 * gas) / .052)
     const density = Math.max(0, .66 + gas + fold * .3)
     const filament = (falloff(d / width) + .52 * rim) * density * (1 - .84 * rift)
-    const light = Math.min(1.45, filament) * skyBrightness(x, y, 1, 1)
-    // Blue-green outskirts, cooler violet gas and a few pearly knots.
+    const brightness = skyBrightness(x, y, 1, 1)
+    // The blue outskirts show through the rifts between the brighter wisps.
+    const glow = falloff((distance + fold * .03) / (width * 1.22)) * brightness
     const violet = ambientReveal(x + fold * .32 + d * .7, .08, .76)
     const pearl = ambientReveal(filament, .9, .85)
-    image.data[i * 4] = 9 + 9 * veil + (17 + violet * 29 + pearl * 24) * light
-    image.data[i * 4 + 1] = 20 + 9 * veil + (48 - violet * 16 + pearl * 12) * light
-    image.data[i * 4 + 2] = 32 + 26 * veil + (63 + violet * 24) * light
-    image.data[i * 4 + 3] = 92 + 36 * veil
+    const p = i * 4, alpha = 92 + 36 * veil
+    haze.pixels[p] = 9 + 9 * veil + (3 + 5 * violet) * glow
+    haze.pixels[p + 1] = 20 + 9 * veil + (8 - 3 * violet) * glow
+    haze.pixels[p + 2] = 32 + 26 * veil + (11 + 4 * violet) * glow
+    haze.pixels[p + 3] = alpha
+    wisps.pixels[p] = 53 + 58 * violet + 48 * pearl
+    wisps.pixels[p + 1] = 126 - 32 * violet + 24 * pearl
+    wisps.pixels[p + 2] = 170 + 48 * violet
+    wisps.pixels[p + 3] = alpha * .42 * Math.min(1.45, filament) * brightness
+    if (i % 4096 === 4095) yield
   }
-  ctx.putImageData(image, 0, 0)
-  return canvas
+  return { portrait, haze: haze.finish(), wisps: wisps.finish() }
 }
 
 // Keep the middle of the page quieter behind the home quote.
@@ -108,24 +126,93 @@ function skyBrightness(x: number, y: number, width: number, height: number) {
   return .54 + .46 * ambientReveal(distance, .3, .7)
 }
 
+// Rasterize the two light profiles on small software surfaces. The viewport
+// stays accelerated and only composites sprites, even on the first meteor.
+function createStarLight(warm: boolean) {
+  const glow = document.createElement('canvas'), tail = document.createElement('canvas')
+  glow.width = glow.height = 96
+  tail.width = 320; tail.height = 2
+  const g = glow.getContext('2d', { willReadFrequently: true })!
+  const radial = g.createRadialGradient(48, 48, 0, 48, 48, 48)
+  radial.addColorStop(0, warm ? '#fff3c9' : '#f1faff')
+  radial.addColorStop(.24, warm ? 'rgba(255,200,110,.36)' : 'rgba(168,213,255,.36)')
+  radial.addColorStop(1, warm ? 'rgba(255,181,90,0)' : 'rgba(144,198,255,0)')
+  g.fillStyle = radial
+  g.fillRect(0, 0, glow.width, glow.height)
+  const t = tail.getContext('2d', { willReadFrequently: true })!
+  const fade = t.createLinearGradient(0, 0, tail.width, 0)
+  fade.addColorStop(0, warm ? '#fff3d4' : '#e0f3ff')
+  fade.addColorStop(.27, warm ? 'rgba(255,205,143,.55)' : 'rgba(151,203,239,.55)')
+  fade.addColorStop(1, warm ? 'rgba(255,205,143,0)' : 'rgba(151,203,239,0)')
+  t.fillStyle = fade
+  t.fillRect(0, 0, tail.width, tail.height)
+  return { glow, tail }
+}
+
 export function createNightScene(ctx: CanvasRenderingContext2D) {
-  let cloud: HTMLCanvasElement | undefined
+  let cloud: StarCloud | undefined
+  let pending: { portrait: boolean, task: ReturnType<typeof createStarCloud> } | undefined
+  let cloudStart = 0
   const flashes: TimedPoint[] = []
   const trail: (TimedPoint & { pattern: typeof sparkPatterns[number] })[] = []
   let lastTrailPoint: TimedPoint | undefined
   let patternIndex = 0
+  let gold: ReturnType<typeof createStarLight> | undefined, blue: typeof gold
+  function light(warm: boolean) {
+    return warm ? (gold ??= createStarLight(true)) : (blue ??= createStarLight(false))
+  }
 
-  function disc(x: number, y: number, radius: number, color: string | CanvasGradient) {
+  function disc(x: number, y: number, radius: number, color: string) {
     ctx.fillStyle = color
     ctx.beginPath(); ctx.arc(x, y, radius, 0, tau); ctx.fill()
   }
 
   function halo(x: number, y: number, radius: number, warm: boolean) {
-    const gradient = ctx.createRadialGradient(x, y, 0, x, y, radius)
-    gradient.addColorStop(0, warm ? '#fff3c9' : '#f1faff')
-    gradient.addColorStop(.24, warm ? 'rgba(255,200,110,.36)' : 'rgba(168,213,255,.36)')
-    gradient.addColorStop(1, warm ? 'rgba(255,181,90,0)' : 'rgba(144,198,255,0)')
-    disc(x, y, radius, gradient)
+    ctx.drawImage(light(warm).glow, x - radius, y - radius, radius * 2, radius * 2)
+  }
+
+  function drawCloud(width: number, height: number, elapsed: number) {
+    if (elapsed <= 0) return
+    const portrait = height > width
+    if (cloud?.portrait !== portrait) {
+      if (pending?.portrait !== portrait) pending = { portrait, task: createStarCloud(portrait) }
+      const deadline = performance.now() + 5
+      do {
+        const step = pending.task.next()
+        if (step.done) {
+          cloud = step.value
+          pending = undefined
+          break
+        }
+      } while (performance.now() < deadline)
+      // Stars can already shine. Start the haze at zero when its pixels are
+      // ready, or keep the old sky on screen during a device rotation.
+      if (!cloud) { cloudStart = elapsed; return }
+    }
+    const arrival = Math.max(0, elapsed - cloudStart)
+    // Overscan both planes so the drift never reveals the edge of a texture.
+    const t = arrival / 1000, padX = Math.min(32, width * .05), padY = Math.min(24, height * .045)
+    const farX = -padX * (1 + .54 * Math.sin(t * .064))
+    const farY = -padY * (1 + .50 * Math.sin(t * .092))
+    ctx.globalAlpha = ambientReveal(arrival, 0, 1150)
+    ctx.drawImage(cloud.haze, farX, farY, width + 2 * padX, height + 2 * padY)
+
+    // The bright strands settle into focus, then lift and breathe very gently.
+    const focus = ambientReveal(arrival, 220, 2050)
+    if (!focus) return
+    const swell = .014 * (1 - focus) + .0035 * (1 - Math.cos(t * .23))
+    const w = width * (1 + swell) + 2 * padX, h = height * (1 + swell) + 2 * padY
+    const x = (width - w) / 2 - padX * .9 * Math.sin(t * .092)
+    const y = (height - h) / 2 - padY * .84 * Math.sin(t * .144)
+    ctx.globalAlpha = focus
+    ctx.drawImage(cloud.wisps, x, y, w, h)
+    const dustOpacity = ambientReveal(arrival, 400, 1550)
+    const grains = Math.min(dust.length, Math.max(165, Math.round(width * height / 2900)))
+    for (let i = 0; i < grains; i++) {
+      const mote = dust[i]!
+      ctx.globalAlpha = dustOpacity * mote.opacity
+      disc(mote.x * w + x, mote.y * h + y, mote.radius, '#b3d7f0')
+    }
   }
 
   function drawStars(time: number, width: number, height: number, arrival: number) {
@@ -133,20 +220,6 @@ export function createNightScene(ctx: CanvasRenderingContext2D) {
     const seconds = Math.max(0, arrival - 900) / 1000
     const ramp = Math.min(1, seconds)
     const drift = 3.4 * (seconds - ramp + .5 * ramp * ramp)
-    const dustOpacity = ambientReveal(arrival, 80, 1300)
-    const dustX = 32 * Math.sin(drift * .019), dustY = 13 * Math.sin(drift * .025)
-    if (dustOpacity > 0) {
-      const portrait = height > width
-      if (!cloud || (cloud.height > cloud.width) !== portrait) cloud = createStarCloud(portrait)
-      ctx.globalAlpha = dustOpacity
-      ctx.drawImage(cloud, -32 - dustX, -13 + dustY, width + 64, height + 26)
-    }
-    const grains = Math.min(dust.length, Math.max(165, Math.round(width * height / 2900)))
-    for (let i = 0; i < grains; i++) {
-      const mote = dust[i]!
-      ctx.globalAlpha = dustOpacity * mote.opacity
-      disc(mote.x * (width + 64) - 32 - dustX, mote.y * (height + 26) - 13 + dustY, mote.radius, '#b3d7f0')
-    }
     const count = Math.min(nightStars.length, Math.max(104, Math.round(width * height / 8400)))
     const span = width + 32
     for (let i = 0; i < count; i++) {
@@ -185,15 +258,13 @@ export function createNightScene(ctx: CanvasRenderingContext2D) {
     const distance = Math.min(startX, width * (.32 + noise(seed + 6) * .16), height * .75, 820) * (companion ? .76 : 1)
     const x = startX - distance * progress, y = startY + distance * progress * Math.tan(angle)
     const length = Math.min(distance * .58, 210 + noise(seed + 7) * 110) * (companion ? .72 : 1)
-    const tx = x + Math.cos(angle) * length, ty = y - Math.sin(angle) * length
     const warm = companion || noise(seed + 5) > .8
-    const tail = ctx.createLinearGradient(x, y, tx, ty)
-    tail.addColorStop(0, warm ? '#fff3d4' : '#e0f3ff')
-    tail.addColorStop(.27, warm ? 'rgba(255,205,143,.55)' : 'rgba(151,203,239,.55)')
-    tail.addColorStop(1, warm ? 'rgba(255,205,143,0)' : 'rgba(151,203,239,0)')
+    const thickness = companion ? 1 : 1.55
     ctx.globalAlpha = Math.sin(Math.PI * progress) ** .8 * skyBrightness(x, y, width, height) * (companion ? .68 : .95)
-    ctx.lineCap = 'round'; ctx.lineWidth = companion ? 1 : 1.55; ctx.strokeStyle = tail
-    ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(x, y); ctx.stroke()
+    ctx.save()
+    ctx.translate(x, y); ctx.rotate(-angle)
+    ctx.drawImage(light(warm).tail, 0, -thickness / 2, length, thickness)
+    ctx.restore()
     halo(x, y, companion ? 5 : 8, warm)
     disc(x, y, companion ? .9 : 1.35, '#fffef7')
   }
@@ -307,6 +378,7 @@ export function createNightScene(ctx: CanvasRenderingContext2D) {
       return true
     },
     reset() {
+      cloudStart = 0
       flashes.length = 0
       trail.length = 0
       lastTrailPoint = undefined
@@ -315,6 +387,7 @@ export function createNightScene(ctx: CanvasRenderingContext2D) {
     draw(time: number, width: number, height: number, arrival = time) {
       if (!Number.isFinite(arrival)) arrival = time
       ctx.save()
+      drawCloud(width, height, arrival)
       drawStars(time, width, height, arrival)
       drawMeteors(arrival, width, height)
       drawTrail(time)

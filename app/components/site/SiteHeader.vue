@@ -1,10 +1,19 @@
 <script setup lang="ts">
 const galleryLink = inject('galleryLink', '/gallery')
 const route = useRoute()
+const scrolled = ref(false)
+function updateScroll() {
+  scrolled.value = window.scrollY > 4
+}
+onMounted(() => {
+  updateScroll()
+  window.addEventListener('scroll', updateScroll, { passive: true })
+})
+onBeforeUnmount(() => window.removeEventListener('scroll', updateScroll))
 </script>
 
 <template>
-  <header class="site-header">
+  <header class="site-header" :class="{ 'site-header--scrolled': scrolled }">
     <NuxtLink class="site-brand" to="/" aria-label="摄影日志首页">
       <UiJournalMark />PHOTO<span>JOURNAL</span>
     </NuxtLink>

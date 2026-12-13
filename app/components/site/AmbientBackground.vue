@@ -22,11 +22,11 @@ onMounted(() => {
     const blocked = Boolean(document.querySelector('.photo-lightbox, dialog[open]'))
     const show = enabled.value && !motion.matches
     const animate = show && !document.hidden && !blocked
-    // Suspending the loop must not undo the handoff from the SSR primer.
-    // Repaint at the current scene time before the first visible frame.
-    if (show && (!presented.value || changed || (animate && !running.value))) {
+    // Paint synchronously on return, before the browser presents a new frame.
+    // Only a theme change should restart the scene's entrance.
+    if (animate && (!running.value || changed)) {
       renderer.resize()
-      renderer.draw(performance.now())
+      loop.paint(performance.now())
       presented.value = true
     }
     if (animate !== running.value) animate ? loop.start() : loop.stop()
@@ -41,12 +41,12 @@ onMounted(() => {
     if (!running.value || document.hidden) return
     renderer.resize()
     // Resizing clears the bitmap; repaint before yielding to the scheduled loop.
-    renderer.draw(performance.now())
+    loop.paint(performance.now())
   }
   const pointer = (event: PointerEvent) => {
     if (!running.value) return
     if (scene.value === 'night' && (event.type !== 'pointermove' || event.pointerType !== 'mouse' || !event.isPrimary)) return
-    renderer.interact(event.clientX, event.clientY, performance.now(), event.type === 'pointerdown')
+    renderer.interact(event.clientX, event.clientY, loop.timeAt(performance.now()), event.type === 'pointerdown')
   }
   // A completed click avoids flashes while dragging or scrolling on touch screens.
   const glint = (event: MouseEvent) => {
@@ -54,7 +54,7 @@ onMounted(() => {
     if (!(event.target instanceof Element) || event.target.closest(
       'a, button, input, textarea, select, label, summary, [contenteditable], [role="button"], [role="link"], dialog, .photo-lightbox, .route-curtain, img, video, article, p, h1, h2, h3, h4, h5, h6'
     )) return
-    renderer.interact(event.clientX, event.clientY, performance.now(), true)
+    renderer.interact(event.clientX, event.clientY, loop.timeAt(performance.now()), true)
   }
   window.addEventListener('pointermove', pointer, { passive: true }); window.addEventListener('pointerdown', pointer, { passive: true })
   window.addEventListener('click', glint, { passive: true })

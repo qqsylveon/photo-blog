@@ -127,7 +127,11 @@ for (const theme of ['light', 'dark']) test('the closed iris shields the glass h
     const first = await sample()
     await setColor('#00f84a')
     expect(change(first, await sample()), 'closed header must sample the blades, independently of the photo colors').toBeLessThanOrEqual(2)
-  } finally { await page.evaluate(() => (window as any).__finishIrisCheck?.()) }
+  } finally {
+    // On a cold load the curtain covers before the route chunk reaches beforeResolve.
+    await page.waitForFunction(() => typeof (window as any).__finishIrisCheck === 'function')
+    await page.evaluate(() => (window as any).__finishIrisCheck())
+  }
   await expect(scene).toHaveAttribute('data-aperture-phase', 'idle')
   const revealed = await sample()
   await setColor('#fa0044')

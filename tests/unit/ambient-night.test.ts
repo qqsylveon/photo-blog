@@ -2,30 +2,38 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createNightScene, nightStars } from '../../app/utils/ambient-night'
 
 const putImageData = vi.fn()
+const lightGradient = vi.fn(() => ({ addColorStop() {} }))
 beforeEach(() => {
   putImageData.mockClear()
+  lightGradient.mockClear()
+  // Give texture generation one uninterrupted slice unless a test models slow frames.
+  vi.spyOn(performance, 'now').mockReturnValue(0)
   vi.stubGlobal('document', { createElement: () => ({ getContext: () => ({
+    createRadialGradient: lightGradient, createLinearGradient: lightGradient, fillRect() {},
     createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData
   }) }) })
 })
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
 // Record only the primitives needed to compare successive frames.
 function sky() {
   const circles: number[][] = []
+  const layers: { x: number, y: number, width: number, height: number, alpha: number }[] = []
   const curves: { x: number, y: number, alpha: number }[] = []
-  const gradient = { addColorStop() {} }
   let trails = 0
   const context = {
-    globalAlpha: 1, save() {}, restore() {}, drawImage() {}, beginPath() {}, fill() {}, stroke() {}, moveTo() {}, lineTo() {},
+    globalAlpha: 1, save() {}, restore() {}, beginPath() {}, fill() {}, moveTo() {}, lineTo() {}, translate() {}, rotate() {},
+    drawImage(image: HTMLCanvasElement, x: number, y: number, width: number, height: number) {
+      if (image.width === image.height) circles.push([x + width / 2, y + height / 2, width / 2, this.globalAlpha])
+      else if (height <= 2) trails++
+      else layers.push({ x, y, width, height, alpha: this.globalAlpha })
+    },
     quadraticCurveTo(_cx: number, _cy: number, x: number, y: number) { curves.push({ x, y, alpha: this.globalAlpha }) },
-    arc(x: number, y: number, radius: number) { circles.push([x, y, radius, this.globalAlpha]) },
-    createRadialGradient() { return gradient },
-    createLinearGradient() { trails++; return gradient }
+    arc(x: number, y: number, radius: number) { circles.push([x, y, radius, this.globalAlpha]) }
   }
   const scene = createNightScene(context as unknown as CanvasRenderingContext2D)
   function frame(elapsed: number, width = 1440) {
-    circles.length = curves.length = trails = 0
+    circles.length = curves.length = layers.length = trails = 0
     scene.draw(50000 + elapsed, width, 900, elapsed)
     const star = circles.find(circle => circle[2] === nightStars[0]!.radius)!
     const glints = []
@@ -33,10 +41,22 @@ function sky() {
       const right = curves[i]!, left = curves[i + 2]!
       glints.push({ x: (right.x + left.x) / 2, y: right.y, alpha: right.alpha, height: curves[i + 1]!.y - right.y })
     }
-    return { x: star[0]!, y: star[1]!, trails, curves: curves.length, brightness: curves[0]?.alpha, glints, circles: circles.slice() }
+    return { x: star[0]!, y: star[1]!, trails, curves: curves.length, brightness: curves[0]?.alpha, glints, circles: circles.slice(), layers: layers.slice() }
   }
   return { ...scene, frame }
 }
+
+it('reuses the warm and cool glow and tail textures across motion, clicks and theme changes', () => {
+  const { frame, interact, reset } = sky()
+  frame(0)
+  interact(40, 70, 50030)
+  interact(95, 120, 50100, false)
+  frame(225)
+  frame(1850)
+  reset()
+  frame(1950)
+  expect(lightGradient).toHaveBeenCalledTimes(4)
+})
 
 it('keeps the primer aligned for the crossfade, then drifts smoothly on the scene clock', () => {
   const { frame } = sky()
@@ -49,7 +69,58 @@ it('keeps the primer aligned for the crossfade, then drifts smoothly on the scen
   expect(start.x - later.x).toBeLessThan(80)
   expect(Math.abs(frame(9050).x - later.x)).toBeLessThan(.6)
   expect(frame(9000)).toEqual(later)
-  expect(putImageData).toHaveBeenCalledOnce()
+  expect(putImageData).toHaveBeenCalledTimes(2)
+})
+
+it('develops a soft haze before bringing the filaments into focus, reusing both textures', () => {
+  const { frame, reset } = sky()
+  expect(frame(0).layers).toHaveLength(0)
+  const haze = frame(180).layers
+  expect(haze).toHaveLength(1)
+  expect(haze[0]!.alpha).toBeGreaterThan(0)
+  const midway = frame(900).layers
+  expect(midway).toHaveLength(2)
+  expect(midway[0]!.alpha).toBeGreaterThan(midway[1]!.alpha)
+  expect(midway[1]!.alpha).toBeGreaterThan(0)
+  const settled = frame(2700).layers
+  expect(settled.map(layer => layer.alpha)).toEqual([1, 1])
+  expect(midway[1]!.width).toBeGreaterThan(settled[1]!.width)
+  reset()
+  expect(frame(900).layers).toEqual(midway)
+  expect(putImageData).toHaveBeenCalledTimes(2)
+})
+
+it('spreads a slow first bake over frames and never flashes the completed texture at full opacity', () => {
+  const { frame } = sky()
+  let wall = 0
+  vi.mocked(performance.now).mockImplementation(() => wall += 10)
+  const early = frame(40)
+  expect(early.layers).toHaveLength(0)
+  expect(early.circles.length).toBeGreaterThan(0)
+  expect(frame(1540).layers).toHaveLength(0)
+  vi.mocked(performance.now).mockReturnValue(wall)
+  const first = frame(1580).layers
+  expect(first).toHaveLength(1)
+  expect(first[0]!.alpha).toBeLessThan(.02)
+  expect(frame(4300).layers.map(layer => layer.alpha)).toEqual([1, 1])
+  expect(putImageData).toHaveBeenCalledTimes(2)
+})
+
+it.each([390, 1440])('floats both cloud layers independently without exposing edges at %ipx', width => {
+  const { frame } = sky()
+  const a = frame(3000, width).layers, b = frame(6000, width).layers
+  const travel = b.map(({ y, height }, i) => (y - a[i]!.y) + (height - a[i]!.height) / 2)
+  expect(Math.abs(travel[1]!)).toBeGreaterThan(2)
+  expect(Math.abs(travel[1]! - travel[0]!)).toBeGreaterThan(1)
+  for (let time = 3000; time < 94000; time += 1850) {
+    for (const layer of frame(time, width).layers) {
+      expect(layer.x).toBeLessThanOrEqual(0)
+      expect(layer.y).toBeLessThanOrEqual(0)
+      expect(layer.x + layer.width).toBeGreaterThanOrEqual(width)
+      expect(layer.y + layer.height).toBeGreaterThanOrEqual(900)
+    }
+  }
+  expect(putImageData).toHaveBeenCalledTimes(2)
 })
 
 it.each([390, 1440])('leaves pauses between showers and sometimes pairs meteors at %ipx', width => {
