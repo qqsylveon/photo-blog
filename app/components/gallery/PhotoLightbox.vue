@@ -28,7 +28,7 @@ let originalId: string | undefined
 let lastId: string | undefined
 async function recordVisiblePhoto(event?: Event) {
   if (typeof window === 'undefined' || !props.open || !props.context) return
-  const image = event?.target instanceof HTMLImageElement ? event.target : dialog.value?.querySelector('figure img') as HTMLImageElement | undefined
+  const image = event?.target instanceof HTMLImageElement ? event.target : dialog.value?.querySelector<HTMLImageElement>('img[data-lightbox-photo-id][data-ready="true"]')
   const id = props.context?.photo.id
   if (!props.open || !id || !image || !image.complete || !image.naturalWidth || document.visibilityState === 'hidden' || countedPhoto === id || typeof $fetch === 'undefined') return
   if (image.dataset.lightboxPhotoId !== id || excludeLocalViews()) return
@@ -199,7 +199,7 @@ onBeforeUnmount(() => {
 
       <div class="photo-lightbox__media">
         <div class="photo-lightbox__stage">
-          <PhotoViewport ref="viewport" :key="context.photo.id" :photo="context.photo"
+          <PhotoViewport ref="viewport" :photo="context.photo"
             @load="recordVisiblePhoto" @previous="navigate(previousId)" @next="navigate(nextId)" />
           <template v-if="context.siblings.length > 1">
             <button type="button" class="photo-lightbox__nav is-previous" data-action="previous" aria-label="上一张" @click="navigate(previousId)">←</button>

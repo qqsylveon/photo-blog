@@ -21,7 +21,7 @@ test('filmstrip and arrows stay inside the selected category', async ({ page }) 
 
 test('wheel zoom, double-click and bounded dragging reset on photo changes', async ({ page }) => {
   await page.goto('/gallery?photo=winter-1')
-  const photo = page.locator('.photo-lightbox figure img')
+  const photo = page.locator('.photo-lightbox figure img[data-lightbox-photo-id]')
   await expect(photo).toBeVisible()
   await expect.poll(() => photo.evaluate(el => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
   const original = (await photo.boundingBox())!
@@ -134,7 +134,7 @@ test('fits portrait and landscape photos inside the viewer on large and resized 
   await page.goto('/gallery?photo=winter-3')
   await expect(page.locator('html')).toHaveAttribute('data-app-ready', 'true')
   const dialog = page.getByRole('dialog', { name: '照片详情' })
-  const image = dialog.locator('figure img')
+  const image = dialog.locator('figure img[data-lightbox-photo-id]')
 
   for (const viewport of viewports) {
     await page.setViewportSize(viewport)
