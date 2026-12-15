@@ -1,4 +1,47 @@
 import { expect, test } from '@playwright/test'
+import { routeFixtureImages } from './helpers/fixture-images'
+
+test('tapping About preserves the visible photo and pinned categories on the first frame', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'Uses the fixed mobile navigation')
+  await routeFixtureImages(page)
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.goto('/gallery')
+  await expect(page.locator('html')).toHaveAttribute('data-app-ready', 'true')
+  await page.evaluate(async () => {
+    await document.fonts.ready
+    // Simulate enough categories to scroll the rail independently of the page.
+    const rail = document.querySelector<HTMLElement>('.category-filter')!
+    rail.querySelectorAll('a').forEach(link => { link.style.minWidth = '12rem' })
+    window.scrollTo({ top: 590, behavior: 'instant' })
+    const router = (document.querySelector('#__nuxt') as any).__vue_app__.config.globalProperties.$router
+    router.beforeResolve((to: { path: string }) => to.path === '/about'
+      ? new Promise<void>(resolve => { (window as any).finishRideCheck = resolve }) : undefined)
+  })
+  await expect(page.locator('.gallery-category-dock')).toHaveAttribute('data-docked', 'true')
+  await page.locator('.category-filter').evaluate(rail => { rail.scrollLeft = 72 })
+  const measure = (root: string) => page.locator(root).evaluate(el => {
+    const dock = el.querySelector('.gallery-category-dock')!.getBoundingClientRect()
+    const rail = el.querySelector('.category-filter')!.scrollLeft
+    const image = Array.from(el.querySelectorAll('img')).find(img => {
+      const rect = img.getBoundingClientRect()
+      return rect.top < innerHeight * .5 && rect.bottom > dock.bottom
+    })!
+    const rect = image.getBoundingClientRect()
+    return { top: rect.top, width: rect.width, dock: dock.top, rail, photo: image.closest('[data-photo-id]')?.getAttribute('data-photo-id') }
+  })
+  const before = await measure('#main-content')
+  expect(before.rail).toBeGreaterThan(0)
+  await page.locator('.site-header a[href="/about"]').tap()
+  await page.waitForFunction(() => typeof (window as any).finishRideCheck === 'function')
+  try {
+    const snapshot = await measure('.cycling-source-content')
+    expect(snapshot.photo).toEqual(before.photo)
+    for (const key of ['dock', 'rail', 'width', 'top'] as const) {
+      expect(Math.abs(snapshot[key] - before[key]), key).toBeLessThanOrEqual(1)
+    }
+  } finally { await page.evaluate(() => (window as any).finishRideCheck()) }
+  await expect(page.locator('[data-route-curtain]')).toHaveAttribute('data-state', 'idle')
+})
 
 test('keeps the rider and curved reveal moving without application animation callbacks', async ({ page, isMobile }) => {
   if (!isMobile) await page.setViewportSize({ width: 2560, height: 1440 })
@@ -32,6 +75,7 @@ test('keeps the rider and curved reveal moving without application animation cal
 })
 
 test('covers the outgoing page while pending and clears a resized viewport', async ({ page, isMobile }) => {
+  await routeFixtureImages(page)
   if (!isMobile) await page.setViewportSize({ width: 2560, height: 1440 })
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await page.goto('/gallery')

@@ -38,6 +38,7 @@ onPageActive(() => {
   return () => { controller.abort(); window.removeEventListener('focus', syncCounts) }
 })
 const message = ref(''), error = ref(''), pendingDelete = ref(''), busy = ref(false)
+const preview = ref<{ images: AdminPost['images']; index: number } | null>(null)
 const labels = { all: '全部', public: '公开', private: '私密', draft: '草稿' }
 type PostFilter = keyof typeof labels
 const filter = ref<PostFilter>('all')
@@ -53,7 +54,7 @@ function chooseGroup(value: PostFilter) {
   pendingDelete.value = ''
   filter.value = value
 }
-onDeactivated(() => { pendingDelete.value = '' })
+onDeactivated(() => { pendingDelete.value = ''; preview.value = null })
 async function remove(id: string) {
   busy.value = true; error.value = ''
   try { await $fetch(`/api/admin/posts/${id}`, { method: 'DELETE' }); pendingDelete.value = ''; await refresh(); message.value = '动态已移除，公开页面与配图入口已关闭' }
@@ -88,9 +89,12 @@ useAdminFeedback(message,error)
           <div class="post-preview">
             <h2 v-if="post.title || !post.body">{{ post.title || '图片动态' }}</h2>
             <MomentBodyPreview v-if="post.body" :body="post.body" :document="post.bodyDoc" :width="width" />
-            <div v-if="post.images.length" class="post-strip">
-              <img v-for="asset in post.images.slice(0, 3)" :key="asset.id" :src="thumbnailSrc(asset.image)" alt="" loading="lazy" fetchpriority="low" decoding="async">
-              <span v-if="post.images.length > 3">+{{ post.images.length - 3 }}</span>
+            <div v-if="post.images.length" class="post-strip" :class="{ 'post-strip--single': post.images.length === 1 }">
+              <button v-for="(asset, index) in post.images" :key="asset.id" type="button"
+                :aria-label="`查看第${index + 1}张图片`" @click="preview = { images: post.images, index }">
+                <img :src="thumbnailSrc(asset.image)" :width="asset.image.width" :height="asset.image.height"
+                  alt="" loading="lazy" fetchpriority="low" decoding="async">
+              </button>
             </div>
           </div>
           <footer class="admin-row-actions">
@@ -117,6 +121,7 @@ useAdminFeedback(message,error)
     <UiEmptyState v-else art="note" title="第一条记录，从此刻开始。" description="日常、骑行、器材或一句随想，都可以写在这里。">
       <NuxtLink to="/admin/posts/new" class="admin-secondary"><UiIcon name="edit"/>开始写一条</NuxtLink>
     </UiEmptyState>
+    <NotebookImageViewer v-if="preview" :images="preview.images" :initial-index="preview.index" @close="preview = null" />
   </section>
 </template>
 
@@ -165,29 +170,26 @@ useAdminFeedback(message,error)
 .post-preview { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: .75rem; }
 .post-preview h2 { margin: 0; font-size: 1.24rem; font-weight: 650; }
 .post-strip {
-  position: relative;
   display: grid;
-  width: min(40%, 13rem);
-  grid-auto-flow: column;
-  grid-template-rows: minmax(0, 1fr);
-  grid-auto-columns: minmax(0, 1fr);
-  gap: .2rem;
-  aspect-ratio: 1.25;
-  border-radius: 1rem;
+  width: min(100%, 22rem);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .45rem;
+}
+.post-strip:has(button:nth-child(2):last-child) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.post-strip button {
+  min-width: 0;
+  padding: 0;
+  cursor: zoom-in;
+  aspect-ratio: 1;
+  border: 1px solid var(--color-line);
+  border-radius: .9rem;
+  background: color-mix(in srgb, var(--color-bg) 65%, transparent);
   overflow: hidden;
 }
-.post-strip:has(img:nth-child(3)) { grid-template-rows: repeat(2, minmax(0, 1fr)); grid-template-columns: 1.35fr 1fr; }
-.post-strip img:first-child { grid-row: 1 / -1; }
-.post-strip img { display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: cover; }
-.post-strip span {
-  position: absolute;
-  inset: auto .25rem .25rem auto;
-  border-radius: .8rem;
-  background: #172721ab;
-  color: white;
-  padding: .2rem .45rem;
-  font-size: .78rem;
-}
+.post-strip img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.post-strip--single { display: block; }
+.post-strip--single button { display: block; max-width: 100%; aspect-ratio: auto; }
+.post-strip--single img { width: auto; max-width: 100%; height: auto; max-height: min(55svh, 26rem); }
 .admin-moment-item footer {
   justify-content: flex-end;
   padding-top: .75rem;
@@ -215,8 +217,6 @@ useAdminFeedback(message,error)
   .admin-moment-item { padding: 1rem; }
   .admin-moment-item time { margin: 0; }
   .admin-moment-item header { gap: .5rem; }
-  .post-strip { width: 100%; aspect-ratio: 2.4; }
-  .post-strip:has(img:nth-child(3)) { grid-template-rows: minmax(0, 1fr); grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .admin-moment-item footer { gap: .25rem; }
   .post-stats { flex-basis: 100%; margin-bottom: .3rem; }
   .admin-moment-item footer :is(a, button) { padding-inline: .6rem; }

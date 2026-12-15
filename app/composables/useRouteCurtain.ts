@@ -26,15 +26,43 @@ const defaultTiming: RouteCurtainTiming = {
   wait: duration => new Promise(resolve => setTimeout(resolve, duration)),
   reducedMotion: () => window.matchMedia('(prefers-reduced-motion: reduce)').matches,
   snapshot: () => {
-    const shell = document.querySelector('.site-shell')
-    const clone = shell?.cloneNode(false) as HTMLElement | undefined
+    const shell = document.querySelector<HTMLElement>('.site-shell')
+    if (!shell) return { html: '', scrollY: 0 }
+    const clone = shell.cloneNode(false) as HTMLElement
+    // A fixed overlay can be a different width from the document on mobile WebKit.
+    // Lock the original measure before the next page changes the viewport gutters.
+    const bounds = shell.getBoundingClientRect()
+    clone.style.width = bounds.width + 'px'
+    clone.style.minHeight = bounds.height + 'px'
     // The scene mirrors the live atmosphere separately. Keep it and the curtain out of the DOM copy.
-    shell?.querySelectorAll(':scope > :is(.site-header, .site-main, .site-footer)').forEach(element => {
-      clone?.append(element.cloneNode(true))
+    shell.querySelectorAll(':scope > :is(.site-header, .site-main, .site-footer)').forEach(element => {
+      clone.append(element.cloneNode(true))
     })
-    clone?.querySelectorAll('canvas, script, iframe').forEach(element => element.remove())
-    clone?.querySelectorAll('[id]').forEach(element => element.removeAttribute('id'))
-    return { html: clone?.outerHTML ?? '', scrollY: window.scrollY }
+    clone.querySelectorAll('canvas, script, iframe').forEach(element => element.remove())
+    // The clone has no IDs or running animations. Freeze the quote at its
+    // current breathing offset instead of snapping back to its resting pose.
+    const title = shell.querySelector('#gallery-invitation-title')
+    const titleCopy = clone.querySelector<HTMLElement>('#gallery-invitation-title')
+    if (title && titleCopy) {
+      const style = getComputedStyle(title)
+      titleCopy.style.transform = style.transform
+      titleCopy.style.opacity = style.opacity
+    }
+    clone.querySelectorAll('[id]').forEach(element => element.removeAttribute('id'))
+    // Preserve the decoded candidate. A fresh lazy srcset can paint an empty tile
+    // while Safari picks a source again for the transition layer.
+    const images = clone.querySelectorAll<HTMLImageElement>('.gallery-card img')
+    shell.querySelectorAll<HTMLImageElement>(':scope > .site-main .gallery-card img').forEach((image, i) => {
+      const copy = images[i]
+      if (!copy || !image.complete || !image.naturalWidth || !image.currentSrc) return
+      const rect = image.getBoundingClientRect()
+      if (rect.bottom <= 0 || rect.top >= innerHeight) return
+      copy.removeAttribute('srcset')
+      copy.src = image.currentSrc
+      copy.loading = 'eager'
+      copy.decoding = 'sync'
+    })
+    return { html: clone.outerHTML, scrollY: window.scrollY }
   }
 }
 

@@ -33,10 +33,28 @@ async function holdScripts(context:BrowserContext,source?:Page){
   return release
 }
 
+test('a quick tap on About does not flash the still hidden home quote', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'Tap the mobile navigation before the intro is ready')
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  let release!: () => void
+  const pending = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/*gsap*', async route => { await pending; await route.continue() })
+  try {
+    await page.goto('/', { waitUntil: 'domcontentloaded' })
+    await expect(page.locator('[data-home-motion-root]')).toHaveAttribute('data-motion-mode', 'preparing')
+    await page.locator('.site-header a[href="/about"]').tap()
+    await expect(page.locator('[data-route-curtain]')).toHaveAttribute('data-state', 'revealing')
+    const copy = page.locator('.cycling-source-content .home-glyph').first()
+    expect(await copy.evaluate(el => getComputedStyle(el).visibility)).toBe('hidden')
+  } finally { release() }
+})
+
 test('preserves home content positions in the outgoing about snapshot',async({page})=>{
   await page.emulateMedia({reducedMotion:'no-preference'})
   await page.goto('/')
   await expect(page.locator('html')).toHaveAttribute('data-app-ready','true')
+  // Sample after GSAP applies the initial offset to the link, not between its import and setup.
+  await expect(page.locator('[data-home-motion-root]')).toHaveAttribute('data-motion-mode','animated')
   const selectors=['.gallery-invitation h1','.text-link--large','.site-footer']
   const before=await page.evaluate(selectors=>{
     // The geometry assertion concerns layout, independently of the idle breathing transform.

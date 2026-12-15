@@ -129,7 +129,6 @@ onDeactivated(settle)
   flex:none; position:relative; width:clamp(13.75rem,21vw,20rem);
   max-width:48%; align-self:center; user-select:none;
 }
-@media(min-width:901px) { .notebook-cats { width:clamp(12rem,min(21vw,32vh),20rem); } }
 svg { display:block; width:100%; stroke:#392e2b; stroke-width:2.8; }
 .pencils { position:absolute; width:0; height:0; }
 .day,.night {
@@ -164,6 +163,19 @@ svg { display:block; width:100%; stroke:#392e2b; stroke-width:2.8; }
   transform:rotate(51deg) skew(14deg,14deg);
 }
 .tussling .banter { transform:translateY(5px) scale(.8); opacity:0; }
+/* Put the speech bubble beside the cats on desktop. Both themes now reserve
+   only the height of the illustration and its tap hint. */
+@media(min-width:901px) {
+  .notebook-cats { --cat-width:clamp(10rem,min(17vw,23vh),15rem); width:auto; max-width:none; }
+  .day {
+    display:grid; grid-template-columns:clamp(8rem,11vw,10rem) var(--cat-width);
+    column-gap:.65rem; align-items:center;
+  }
+  .banter { align-self:start; margin:.55rem 0 0 auto; }
+  .banter::after { left:auto; right:1.2em; transform:skewX(42deg) rotate(45deg); }
+  .play-hint { grid-column:2; }
+  .night { left:auto; width:var(--cat-width); }
+}
 @media(max-width:520px) { .banter { padding-inline:.48em; } }
 :root:not([data-theme=dark]) .night,:root[data-theme=dark] .day {
   opacity:0; visibility:hidden; pointer-events:none; transform:scale(.9) translateY(4px);

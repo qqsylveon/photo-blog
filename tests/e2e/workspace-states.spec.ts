@@ -4,6 +4,36 @@ import { createWorkspaceLogin } from './helpers/workspace-login'
 const login = createWorkspaceLogin()
 test.use({actionTimeout:15000})
 
+test.describe('mobile post pictures', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } })
+  test('shows an uncropped portrait and allows inspecting every attached picture', async ({ page }) => {
+    await login(page)
+    const images = Array.from({ length: 9 }, (_, index) => ({
+      id: 'pic-' + index, image: { src: '/pic-' + index + '.svg', width: 480, height: 720 }
+    }))
+    await page.route('**/pic-*.svg', route => route.fulfill({
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="720"><rect width="480" height="720" fill="#78a990"/></svg>'
+    }))
+    await page.route('**/api/admin/posts', route => route.fulfill({ json: [1, 9].map(count => ({
+      id: 'preview-' + count, title: '配图预览', body: '日常', status: 'published',
+      topic: 'life', visibility: 'public', images: images.slice(0, count), viewCount: 0
+    })) }))
+    await page.getByRole('link', { name: '动态', exact: true }).click()
+    const portrait = page.locator('[data-post-id="preview-1"] .post-strip img')
+    await expect(portrait).toBeVisible()
+    await expect(portrait).toHaveCSS('object-fit', 'contain')
+    const grid = page.locator('[data-post-id="preview-9"] .post-strip')
+    await expect(grid.locator('img')).toHaveCount(9)
+    expect(await grid.evaluate(el => el.scrollWidth <= el.clientWidth && document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await grid.getByRole('button').last().tap()
+    const viewer = page.getByRole('dialog', { name: '动态图片' })
+    await expect(viewer.locator('img')).toHaveAttribute('src', '/pic-8.svg')
+    await viewer.getByRole('button', { name: '关闭动态图片' }).tap()
+    await expect(viewer).toBeHidden()
+  })
+})
+
 async function openRemovalLibrary(page: Page) {
   await login(page)
   await page.goto('/admin/posts')

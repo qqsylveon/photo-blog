@@ -1,5 +1,31 @@
 import { expect, test, type Locator } from '@playwright/test'
 
+test('the desktop feed starts alongside the profile below a shared heading row', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'Small screens use a single scrolling page')
+  await page.goto('/about')
+  await expect(page.locator('html')).toHaveAttribute('data-app-ready', 'true')
+  for (const [width, height] of [[1366, 768], [1707, 898], [2560, 1347]] as const) {
+    await page.setViewportSize({ width, height })
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme })
+      const layout = await page.evaluate(() => {
+        const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect()
+        const list = box('.moments-feed__list')
+        return {
+          height: list.height / innerHeight,
+          topDifference: Math.abs(list.top - box('.about-profile').top),
+          clearance: list.top - box('.notebook-cats').bottom,
+          overflow: document.documentElement.scrollWidth - innerWidth
+        }
+      })
+      expect(layout.height, 'keep at least half the screen available for reading').toBeGreaterThan(.5)
+      expect(layout.topDifference).toBeLessThanOrEqual(4)
+      expect(layout.clearance).toBeGreaterThanOrEqual(0)
+      expect(layout.overflow).toBeLessThanOrEqual(1)
+    }
+  }
+})
+
 async function portraits(scene: Locator) {
   return scene.locator('.cat-face').evaluateAll(faces => Object.fromEntries(faces.map(face => {
     const outline = face.querySelector('.outline')!

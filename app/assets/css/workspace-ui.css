@@ -38,14 +38,27 @@
 @media(min-width:901px) {
   .site-shell--notebook { height:100dvh; min-height:0; overflow:clip; }
   .site-shell--notebook > .site-main { display:flex; min-height:0; }
-  .site-shell--notebook .about-page--feed { display:flex; flex-direction:column; min-height:0; gap:0; padding:clamp(2rem,4vh,4rem) 0 1.5rem; }
-  .site-shell--notebook .about-page__header { width:100%; flex-shrink:0; margin-bottom:clamp(1.5rem,3vh,3rem); }
-  .site-shell--notebook .about-notebook-layout { flex:1; min-height:0; align-items:stretch; }
-  .site-shell--notebook .about-profile { position:static; overflow-y:auto; overscroll-behavior:contain; padding-right:12px; }
-  .site-shell--notebook .moments-feed { display:flex; flex-direction:column; overflow:hidden; min-height:0; }
-  .site-shell--notebook .moments-feed__heading { flex-shrink:0; padding:0 14px 16px; }
+  .site-shell--notebook .about-page--feed { display:flex; flex-direction:column; min-height:0; padding:clamp(.75rem,2vh,1.5rem) 0 .75rem; }
+  /* The two headings share a row, leaving both reading panes the rest of the viewport. */
+  .site-shell--notebook .about-notebook-layout {
+    flex:1; min-height:0; align-items:stretch;
+    grid-template-rows:auto minmax(0,1fr); row-gap:clamp(.5rem,1.4vh,1rem);
+  }
+  .site-shell--notebook .about-page__header {
+    grid-column:1; display:block; align-self:center; margin:0;
+    min-width:0; max-height:30dvh; overflow-y:auto;
+  }
+  .about-page--feed h1 { font-size:clamp(2.25rem,2.95vw,3.375rem); line-height:1.25; }
+  .about-page--feed .about-page__statement { font-size:clamp(1rem,1.15vw,1.24rem); margin-top:.4rem; }
+  .site-shell--notebook .about-profile { grid-area:2 / 1; position:static; overflow-y:auto; overscroll-behavior:contain; padding-right:12px; }
+  .site-shell--notebook .moments-feed { grid-area:1 / 2 / -1; display:flex; flex-direction:column; overflow:hidden; min-height:0; }
+  .site-shell--notebook .moments-feed__heading { flex-shrink:0; padding:0 14px; }
+  @supports (grid-template-rows:subgrid) {
+    .site-shell--notebook .moments-feed { display:grid; grid-template-rows:subgrid; grid-template-columns:minmax(0,1fr); }
+  }
   .site-shell--notebook .moments-feed__list { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; }
-  .site-shell--notebook > .site-footer { padding-block:1.2rem; }
+  .site-shell--notebook > .site-footer { padding-block:1rem; }
+  .site-shell--notebook > .site-footer p { margin:0; }
 }
 @media(max-width:900px) { .moments-feed__list { overflow-y:visible; } }
 @media(max-width:720px) { .site-header { background:var(--color-bg); } }

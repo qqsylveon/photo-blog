@@ -11,6 +11,7 @@ const props = defineProps<{ snapshot: { html: string; scrollY: number }; running
 const variant = props.variant ?? defaultSiteCopy.aboutRideVariant
 const duration = aboutRideDurationMs(variant)
 const root = ref<HTMLElement | null>(null), source = ref<HTMLElement | null>(null), surface = ref<HTMLElement | null>(null), bike = ref<HTMLElement | null>(null), ambient = ref<HTMLCanvasElement | null>(null), primer = ref<HTMLElement | null>(null)
+const content = ref<HTMLElement | null>(null)
 let raf = 0, start = 0
 let draw: (elapsed: number) => void = () => {}
 let paintAmbient = () => {}, lastPaint = -Infinity
@@ -114,7 +115,13 @@ onMounted(() => {
     }
   }
   start = performance.now()
-  measure(); draw(0); paintAmbient(); lastPaint = performance.now()
+  measure()
+  // A translated long page loses sticky positioning. Recreate its scrollport
+  // before the first paint so the category dock stays beside the same photo.
+  content.value!.scrollTop = props.snapshot.scrollY
+  const rail = content.value!.querySelector('.category-filter')
+  if (rail) rail.scrollLeft = document.querySelector('#main-content .category-filter')?.scrollLeft ?? 0
+  draw(0); paintAmbient(); lastPaint = performance.now()
   const size = new ResizeObserver(measure)
   size.observe(root.value!); size.observe(bike.value!)
   if (props.running) begin()
@@ -129,7 +136,18 @@ function tick(now: number) {
 watch(() => props.running, running => { if (running) begin() }, { flush: 'post' })
 onBeforeUnmount(() => { cancelAnimationFrame(raf); cleanup() })
 </script>
-<template><div ref="root" class="cyclist-scene" :data-ride-variant="variant"><div ref="source" class="cycling-source" inert><div ref="surface" class="cycling-source-surface"><div ref="primer" class="cycling-primer" aria-hidden="true"/><canvas ref="ambient" class="cycling-ambient" aria-hidden="true"/><div class="cycling-source-content" :style="{ transform: `translateY(-${snapshot.scrollY}px)` }" v-html="snapshot.html" /></div></div><div ref="bike" class="cycling-rider" v-html="artwork" /></div></template>
+<template>
+  <div ref="root" class="cyclist-scene" :data-ride-variant="variant">
+    <div ref="source" class="cycling-source" inert>
+      <div ref="surface" class="cycling-source-surface">
+        <div ref="primer" class="cycling-primer" aria-hidden="true"/>
+        <canvas ref="ambient" class="cycling-ambient" aria-hidden="true"/>
+        <div ref="content" class="cycling-source-content" v-html="snapshot.html" />
+      </div>
+    </div>
+    <div ref="bike" class="cycling-rider" v-html="artwork" />
+  </div>
+</template>
 <style>
 .cyclist-scene { position:absolute; inset:0; overflow:hidden; }
 .cycling-source { position:absolute; inset:0; background:var(--color-bg); overflow:hidden; will-change:transform; contain:paint; }
@@ -137,10 +155,19 @@ onBeforeUnmount(() => { cancelAnimationFrame(raf); cleanup() })
 .cycling-primer { position:absolute; inset:0; isolation:isolate; pointer-events:none; }
 .cycling-primer * { animation:none!important; transition:none!important; }
 .cycling-ambient { position:absolute; inset:0; width:100%; height:100%; opacity:.85; pointer-events:none; }
-.cycling-source-content { position:relative; width:100%; transform-origin:top left; }
+.cycling-source-content { position:relative; width:100%; height:100%; overflow:hidden; overflow-anchor:none; }
 .cycling-source-content * { animation:none!important; transition:none!important; }
 .cycling-source-content .site-header { visibility:hidden; }
-.cycling-source-content [data-home-handoff] .gallery-invitation {
+/* The live page clears the root entry flag when it unmounts. The outgoing copy
+   must keep its own pre-animation state until the rider has cleared it. */
+.cycling-source-content .home-page[data-motion-mode="preparing"] .gallery-invitation { visibility:hidden; }
+@media (pointer:coarse) {
+  /* Keep the original pixels on screen while Safari builds the other layer.
+     Hand off in the same paint that replaces the old main content. */
+  #main-content:has(.home-page, .gallery-page) ~ .route-curtain[data-state="covered"] .cyclist-scene { opacity:0; }
+}
+.cycling-source-content [data-home-handoff] .gallery-invitation,
+#main-content:has(~ .route-curtain[data-target="about"]) [data-home-handoff] .gallery-invitation {
   animation:cycling-quote-handoff .34s ease-out both !important;
 }
 @keyframes cycling-quote-handoff { to { opacity:0; } }

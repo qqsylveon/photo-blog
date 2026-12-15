@@ -36,11 +36,11 @@ useSeoMeta({
 
 <template>
   <article class="about-page about-page--feed">
-    <header class="about-page__header">
-      <h1>{{ copy.aboutTitle }}<JournalDoodle kind="bike" /></h1>
-      <p class="about-page__statement">{{ copy.aboutStatement }}</p>
-    </header>
     <div class="about-notebook-layout">
+      <header class="about-page__header">
+        <h1>{{ copy.aboutTitle }}<JournalDoodle kind="bike" /></h1>
+        <p v-if="copy.aboutStatement" class="about-page__statement">{{ copy.aboutStatement }}</p>
+      </header>
       <aside class="about-profile" data-native-scroll><div class="about-profile__identity"><UiAuthorAvatar class="profile-avatar" :name="copy.authorName" :src="copy.authorAvatar"/><div><h2>{{ copy.authorName }}</h2><p>{{ copy.authorTagline }}</p></div></div><div class="about-page__body"><p v-for="(paragraph, index) in paragraphs" :key="index">{{ paragraph }}</p></div></aside>
       <section class="moments-feed" aria-labelledby="moments-title">
         <header class="moments-feed__heading">
