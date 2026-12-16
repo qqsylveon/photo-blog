@@ -35,7 +35,7 @@ test('notices pause for the keyboard and still dismiss after a paused message is
   await expect(toast).toHaveCount(0, { timeout: 6500 })
 })
 
-test('restores each workspace section on the first frame without refetching lists or photos', async ({ page }) => {
+test('restores each workspace section on the first frame without refetching lists or photos', async ({ page, isMobile }) => {
   const photos = Array.from({ length: 40 }, (_, index) => ({
     id: 'cache-' + index, title: '照片 ' + index, status: 'draft', processingStatus: 'ready',
     image: { src: '/preview-' + index + '.svg', width: 600, height: 400, alt: '预览' }
@@ -46,7 +46,12 @@ test('restores each workspace section on the first frame without refetching list
   }))
   await page.route('**/api/admin/photos', route => route.fulfill({ json: photos }))
   const navigation = page.getByRole('navigation', { name: '管理导航' })
-  const open = (name: string) => navigation.getByRole('link', { name, exact: true }).click()
+  const open = (name: string) => {
+    const link = navigation.getByRole('link', { name, exact: true })
+    // The mobile header scrolls away. A Playwright click would scroll to the
+    // top before navigation and replace the very offset we're testing.
+    return isMobile ? link.dispatchEvent('click') : link.click()
+  }
   const scroll = (top: number) => page.evaluate(top => window.scrollTo({ top, behavior: 'instant' }), top)
   const position = () => page.evaluate(() => window.scrollY)
   const posts = Array.from({ length: 32 }, (_, index) => ({

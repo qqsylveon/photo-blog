@@ -19,10 +19,12 @@ import type { LikeState } from '../../shared/types/like'
 import { likeVisitor, writeLike } from './likes'
 
 const text = (max: number) => z.string().trim().max(max)
+const categorySlugsSchema = z.array(text(80)).max(20)
 const updateSchema = z.object({
   title: text(120).optional(), capturedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => Number.isFinite(Date.parse(value))).optional(),
   location: text(120).optional(), note: text(1500).optional(), caption: text(300).optional(), alt: text(300).optional(),
-  categorySlugs: z.array(text(80)).max(20).optional(), status: z.enum(['draft', 'published', 'deleted']).optional()
+  categorySlugs: categorySlugsSchema.optional(), addCategorySlug: text(80).min(1).optional(),
+  status: z.enum(['draft', 'published', 'deleted']).optional()
 }).strict()
 
 export class JournalStore {
@@ -94,8 +96,15 @@ export class JournalStore {
   private updateOne(id: string, input: unknown, publication?: string): AdminPhoto {
     const photo = this.getPhoto(id)
     if (!photo || photo.status === 'deleted') throw new Error('照片不存在')
-    const { alt, ...change } = updateSchema.parse(input)
-    if (change.categorySlugs?.some(slug => !this.listCategories().some(category => category.slug === slug))) throw new Error('分类不存在')
+    const { alt, addCategorySlug, ...change } = updateSchema.parse(input)
+    if (addCategorySlug) {
+      if (change.categorySlugs) throw new Error('不能同时追加和替换分类')
+      change.categorySlugs = categorySlugsSchema.parse([...new Set([...photo.categorySlugs, addCategorySlug])])
+    }
+    if (change.categorySlugs?.length) {
+      const existing = new Set(this.listCategories().map(category => category.slug))
+      if (change.categorySlugs.some(slug => !existing.has(slug))) throw new Error('分类不存在')
+    }
     if (change.status === 'published' && (photo.processingStatus !== 'ready' || !photo.image)) throw new Error('照片处理完成后才能发布')
     const wasPublished = photo.status === 'published'
     if (wasPublished && change.status === 'published' && Object.keys(change).length === 1 && alt === undefined && publication === undefined) return photo

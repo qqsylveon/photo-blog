@@ -132,7 +132,7 @@ test('syncs imported dates and regions without replacing the photo or unrelated 
   }
 })
 
-test('uploads independent photos, edits and publishes them separately, and preserves privacy', async ({ page, request, browser }) => {
+test('uploads independent photos, edits and publishes them separately, and preserves privacy', async ({ page, request, browser, isMobile }) => {
   test.setTimeout(120_000)
   expect((await request.get('/api/admin/photos')).status()).toBe(401)
   await login(page)
@@ -207,6 +207,7 @@ test('uploads independent photos, edits and publishes them separately, and prese
   expect((await (await request.get('/api/public/gallery')).json()).items.map((photo: any) => photo.id)).toEqual([a.id])
   expect((await (await api.get('/api/admin/photos/' + b.id)).json()).status).toBe('draft')
   await page.getByRole('link', { name: '← 所有照片' }).click()
+  await page.getByRole('group', { name: '按发布状态筛选' }).getByRole('button', { name: '全部' }).click()
   await expect(cardA()).toContainText('独立照片A')
   await expect(cardA()).toContainText('浙江省杭州市西湖区 动物园')
   await expect(cardA().locator('.admin-photo-status')).toHaveAttribute('data-status', 'published')
@@ -215,9 +216,16 @@ test('uploads independent photos, edits and publishes them separately, and prese
   expect(await badgeColor(cardA())).not.toBe(await badgeColor(cardB()))
   await expect(page.getByRole('button', { name: /^(前移|后移)$/ })).toHaveCount(0)
   await cardB().getByRole('checkbox').check()
-  await page.getByLabel('统一分类').selectOption('nature')
+  await page.getByLabel('统一分类').selectOption('portrait')
   await page.getByRole('button', { name: '应用所选分类' }).click()
   await expect(page.locator('.admin-notices[role=status]')).toContainText('已更新 1 张照片')
+  await page.getByLabel('统一分类').selectOption('nature')
+  await page.getByRole('button', { name: '应用所选分类' }).click()
+  const tags = async () => (await (await api.get('/api/admin/photos/' + b.id)).json()).categorySlugs
+  await expect.poll(tags).toEqual(['portrait', 'nature'])
+  await page.getByLabel('保留原分类').uncheck()
+  await page.getByRole('button', { name: '替换原有分类' }).click()
+  await expect.poll(tags).toEqual(['nature'])
   await page.getByRole('button', { name: '发布所选' }).click()
   await expect(cardB()).toContainText('已发布')
   await page.getByRole('button', { name: '发布所选' }).click()
@@ -238,7 +246,11 @@ test('uploads independent photos, edits and publishes them separately, and prese
   } finally { await gallery.close() }
   await page.getByRole('button', { name: '手动排序' }).click()
   await expect(cardB()).toHaveAttribute('draggable', 'true')
-  await cardB().dragTo(cardA())
+  if (isMobile) {
+    // Both touch points must be visible without scrolling mid-drag in WebKit.
+    await cardB().evaluate(card => window.scrollBy({ top: card.getBoundingClientRect().top - innerHeight * .65, behavior: 'instant' }))
+    await cardB().dragTo(cardA(), { sourcePosition: { x: 68, y: 42 }, targetPosition: { x: 60, y: 178 } })
+  } else await cardB().dragTo(cardA())
   await expect(page.locator('[data-admin-photo-id]').first()).toHaveAttribute('data-admin-photo-id', b.id)
   await page.reload()
   await expect(page.locator('html')).toHaveAttribute('data-app-ready', 'true')
@@ -266,7 +278,7 @@ test('uploads independent photos, edits and publishes them separately, and prese
   await expect(page.locator('.admin-notices[role=status]')).toContainText('已跳过 1 张重复照片')
   await expect(page.getByRole('link', { name: /查看已有照片：独立照片A/ })).toBeVisible()
   expect(await (await api.get('/api/admin/photos')).json()).toHaveLength(3)
-  const visitor = await browser.newContext({ baseURL: 'http://127.0.0.1:3131' }), publicPage = await visitor.newPage()
+  const visitor = await browser.newContext({ baseURL: new URL(page.url()).origin }), publicPage = await visitor.newPage()
   try {
     await publicPage.goto('/gallery?photo=' + a.id)
     await expect(publicPage.getByRole('dialog', { name: '照片详情' })).toBeVisible()
@@ -321,6 +333,7 @@ test('shows batch publication progress through completion with an already publis
     expect((await page.request.patch('/api/admin/photos/' + ids[0], { data: { status: 'published' } })).ok()).toBe(true)
     await page.reload()
     await expect(page.locator('html')).toHaveAttribute('data-app-ready', 'true')
+    await page.getByRole('group', { name: '按发布状态筛选' }).getByRole('button', { name: '全部' }).click()
     for (const id of ids) await page.locator(`[data-admin-photo-id="${id}"]`).getByRole('checkbox').check()
     let releaseRequest!: () => void
     const gate = new Promise<void>(resolve => { releaseRequest = resolve })

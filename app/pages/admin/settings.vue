@@ -170,7 +170,7 @@ useAdminFeedback(copyMessage,copyError)
         <div class="admin-featured-grid">
           <label v-for="photo in data?.photos" :key="photo.id" class="admin-featured-option">
             <input v-model="featuredIds" type="checkbox" :value="photo.id" :disabled="featuredIds.length >= 6 && !featuredIds.includes(photo.id)">
-            <UiProgressiveImage :queue="thumbnails" :src="thumbnailSrc(photo.image)" alt=""/><span>{{ photo.title }}</span>
+            <UiProgressiveImage :queue="thumbnails" :src="thumbnailSrc(photo.image)" :fallback-src="photo.image.src" alt=""/><span>{{ photo.title }}</span>
           </label>
         </div>
         <p v-if="featuredReady&&!data?.photos.length" class="admin-description">先发布照片，就能在这里挑选首页精选。</p>

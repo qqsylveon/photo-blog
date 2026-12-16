@@ -30,9 +30,12 @@ let countedPhoto: string | null = null
 const viewport = ref<InstanceType<typeof PhotoViewport> | null>(null)
 let originalId: string | undefined
 let lastId: string | undefined
-async function recordVisiblePhoto(event?: Event) {
+async function recordVisiblePhoto() {
   if (typeof window === 'undefined' || !props.open || !props.context) return
-  const image = event?.target instanceof HTMLImageElement ? event.target : dialog.value?.querySelector<HTMLImageElement>('img[data-lightbox-photo-id][data-ready="true"]')
+  // decode() can outlive the native load event. Wait for Vue to mark the
+  // current frame ready instead of relying on the event's transient target.
+  await nextTick()
+  const image = dialog.value?.querySelector<HTMLImageElement>('img[data-lightbox-photo-id][data-ready="true"]')
   const id = props.context?.photo.id
   if (!props.open || !id || !image || !image.complete || !image.naturalWidth || document.visibilityState === 'hidden' || countedPhoto === id || typeof $fetch === 'undefined') return
   if (image.dataset.lightboxPhotoId !== id || excludeLocalViews()) return

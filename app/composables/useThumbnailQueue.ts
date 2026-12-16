@@ -54,7 +54,8 @@ export function useThumbnailQueue() {
   })
 
   return (image: HTMLImageElement, src: string) => {
-    function finish() {
+    function finish(event?: Event) {
+      if (event && !running.has(image)) return
       image.removeEventListener('load', finish)
       image.removeEventListener('error', finish)
       if (running.delete(image)) pump()

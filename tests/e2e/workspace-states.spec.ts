@@ -129,7 +129,8 @@ test('keeps ready cards across combined filters and opens the viewer while admin
     categorySlugs: i % 4 < 2 ? ['nature'] : ['portrait'],
     exif: { camera: i % 3 ? 'Apple iPhone 15' : 'Canon Canon EOS R7' },
     location: i < 8 ? '西湖区' : '滨江区',
-    image: { src: '/large-' + i + '.svg', srcset: '/tiny-' + i + '.svg 640w, /large-' + i + '.svg 1280w', width: 1280, height: 800, alt: '照片' }
+    // Reserve the blocked derivative for the viewer even on a high-DPI screen.
+    image: { src: '/large-' + i + '.svg', srcset: '/tiny-' + i + '.svg 640w, /large-' + i + '.svg 1920w', width: 1920, height: 1200, alt: '照片' }
   }))
   const svg = { contentType: 'image/svg+xml', headers: { 'Cache-Control': 'no-store' },
     body: '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400"><rect width="640" height="400" fill="green"/></svg>' }
@@ -214,6 +215,51 @@ test('keeps ready cards across combined filters and opens the viewer while admin
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
 })
 
+test('opens on published photos, combines category counts and offers a return to top', async ({ page }) => {
+  await login(page)
+  await page.goto('/admin/posts')
+  await expect(page.locator('html')).toHaveAttribute('data-app-ready', 'true')
+  const photos = Array.from({ length: 32 }, (_, i) => ({
+    id: 'tag-' + i, title: '街拍' + i, status: i === 31 ? 'draft' : 'published', processingStatus: 'ready',
+    capturedOn: '2026-06-03', categorySlugs: [[], ['nature'], ['portrait'], ['nature', 'portrait']][i % 4],
+    image: { src: '/normal-' + i + '.svg', srcset: '/small-' + i + '.svg 640w', width: 900, height: 600, alt: '' },
+  }))
+  await page.route('**/api/admin/photos', route => route.fulfill({ json: photos }))
+  await page.route('**/api/admin/categories', route => route.fulfill({ json: [
+    { slug: 'nature', name: '自然', active: true }, { slug: 'portrait', name: '人像', active: true }
+  ] }))
+  await page.route(/\/(small|normal)-\d+\.svg$/, route => route.request().url().endsWith('/small-0.svg')
+    ? route.abort('connectionreset')
+    : route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400"/>' }))
+  await page.getByRole('link', { name: '照片', exact: true }).click()
+  const bar = page.getByRole('group', { name: '按发布状态筛选' })
+  await expect(bar.getByRole('button')).toHaveText(['已发布', '草稿', '全部'])
+  await expect(bar.getByRole('button', { pressed: true })).toHaveText('已发布')
+  const cards = page.locator('.admin-photo-card:visible')
+  await expect(cards).toHaveCount(31)
+  const count = page.getByLabel('按分类数量筛选')
+  await count.selectOption('0')
+  await expect(cards).toHaveCount(8)
+  const first = page.locator('[data-admin-photo-id="tag-0"] .progressive-image')
+  await first.scrollIntoViewIfNeeded()
+  await expect(first).toHaveAttribute('data-image-state', 'ready', { timeout: 10000 })
+  await page.getByLabel('全选可用照片').check()
+  await count.selectOption('1')
+  await expect(page.locator('.library-selection')).toContainText('已选 0 张')
+  await expect(cards).toHaveCount(16)
+  await page.getByLabel('按照片分类筛选').selectOption('nature')
+  await expect(cards).toHaveCount(8)
+  await count.selectOption('2')
+  await expect(cards).toHaveCount(7)
+  await expect(page.getByLabel('保留原分类')).toBeChecked()
+  await page.getByRole('button', { name: '重置筛选' }).click()
+  await expect(count).toHaveValue('')
+  await expect(cards).toHaveCount(32)
+  await page.evaluate(() => window.scrollTo({ top: 1200, behavior: 'instant' }))
+  await page.getByRole('button', { name: '返回顶部' }).click()
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0)
+})
+
 test('filters the displayed capture day, inclusive ranges and missing EXIF without losing ready cards', async ({ page }) => {
   await login(page)
   await page.goto('/admin/posts')
@@ -224,6 +270,7 @@ test('filters the displayed capture day, inclusive ranges and missing EXIF witho
   }))
   await page.route('**/api/admin/photos', route => route.fulfill({ json: photos }))
   await page.getByRole('link', { name: '照片', exact: true }).click()
+  await page.getByRole('group', { name: '按发布状态筛选' }).getByRole('button', { name: '全部' }).click()
   const visible = page.locator('.admin-photo-card:visible')
   await expect(visible).toHaveCount(5)
   await page.getByLabel('指定拍摄日期').fill('2026-06-01')

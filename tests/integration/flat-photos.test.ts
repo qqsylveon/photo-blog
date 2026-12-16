@@ -13,6 +13,21 @@ const store = () => { const db = new JournalStore(':memory:', false); stores.pus
 const asset = (id: string) => ({ id, processingStatus: 'ready' as const, originalKey: `${id}.original`, image: { src: `/media/${id}/1280.webp`, srcset: '', width: 800, height: 1200, alt: id }, exif: { camera: 'SONY', capturedAt: '2026-08-19T12:37:12+08:00' } })
 
 describe('independent photos', () => {
+  it('adds a category once to each selected photo without losing existing tags', () => {
+    const db = store()
+    db.createPhoto(asset('a'))
+    db.createPhoto(asset('b'))
+    db.updatePhoto('a', { categorySlugs: ['nature'] })
+    db.updatePhotos(['a', 'b'], { addCategorySlug: 'portrait' })
+    db.updatePhotos(['a', 'b'], { addCategorySlug: 'portrait' })
+    expect(db.getPhoto('a')?.categorySlugs).toEqual(['nature', 'portrait'])
+    expect(db.getPhoto('b')?.categorySlugs).toEqual(['portrait'])
+    expect(() => db.updatePhotos(['a', 'b'], { addCategorySlug: 'unknown' })).toThrow()
+    expect(() => db.updatePhotos(['a'], { addCategorySlug: 'nature', categorySlugs: [] })).toThrow()
+    db.updatePhotos(['a', 'b'], { categorySlugs: ['nature'] })
+    expect(db.getPhoto('a')?.categorySlugs).toEqual(['nature'])
+  })
+
   it('keeps hearts per published photo and browser, independent of photo edits and views', () => {
     const db = store()
     db.createPhoto(asset('a'))

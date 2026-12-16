@@ -191,6 +191,7 @@ useSeoMeta({
       </button>
     </div>
 
+    <UiBackToTop v-if="!lightboxOpen" />
     <GalleryPhotoLightbox
       :open="lightboxOpen"
       :context="lightboxContext"

@@ -25,15 +25,16 @@ const initialThumbnails = import.meta.server || useNuxtApp().isHydrating ? thumb
 const { uploads, uploading, completedIds, run } = useAdminPhotoUploads()
 const { publication, publish } = useAdminPhotoPublication()
 const selected = ref<string[]>([]), busy = ref(false), error = ref(''), message = ref(''), bulkCategory = ref('')
+const keepCategories = ref(true)
 const removal = shallowRef<AdminPhoto[]>([])
 const removalError = ref('')
 const dropzone = ref<InstanceType<typeof PhotoDropzone> | null>(null)
 const library = ref<HTMLFieldSetElement | null>(null)
 const dragId = ref<string | null>(null)
 const statusFilters = [
-  { value: 'all', label: '全部' },
-  { value: 'draft', label: '草稿' },
   { value: 'published', label: '已发布' },
+  { value: 'draft', label: '草稿' },
+  { value: 'all', label: '全部' },
 ] as const
 const statLabels = [
   { value: 'all', label: '张照片' },
@@ -41,7 +42,7 @@ const statLabels = [
   { value: 'draft', label: '草稿' },
 ] as const
 type StatusFilter = typeof statusFilters[number]['value']
-const filter = ref<StatusFilter>('all')
+const filter = ref<StatusFilter>('published')
 const orderOptions = [
   { value: 'newest', label: '最近拍摄' },
   { value: 'oldest', label: '最早拍摄' },
@@ -51,12 +52,13 @@ const order = computed(() => orderData.value?.galleryOrder ?? defaultGalleryOrde
 const manual = computed(() => order.value === 'manual')
 const libraryPhotos = computed(() => orderGalleryPhotos(photos.value ?? [], order.value))
 const camera = ref(''), location = ref(''), category = ref('')
+const categoryCount = ref('')
 const dateModes = [{ value: 'day', label: '单日' }, { value: 'range', label: '区间' }] as const
 const dateMode = ref<'day' | 'range'>('day')
 const start = ref(''), end = ref('')
 const exifFilter = ref<'' | 'empty' | 'time' | 'camera' | 'exposure'>('')
 const invalidDates = computed(() => dateMode.value === 'range' && !!end.value && start.value > end.value)
-const narrowed = computed(() => Boolean(camera.value || location.value || category.value || start.value || end.value || exifFilter.value))
+const narrowed = computed(() => Boolean(camera.value || location.value || category.value || categoryCount.value || start.value || end.value || exifFilter.value))
 function matchesDate(photo: AdminPhoto) {
   // Match the date printed on the card, including manual corrections. Comparing
   // ISO calendar days as strings avoids shifting the date to another time zone.
@@ -82,6 +84,14 @@ function uniqueValues(read: (photo: AdminPhoto) => string) {
 }
 const cameras = computed(() => uniqueValues(modelOf))
 const locations = computed(() => uniqueValues(placeOf))
+const countCategories = (photo: AdminPhoto) => new Set(photo.categorySlugs).size
+const categoryCounts = computed(() => {
+  // Keep zero and the selected count available after the last matching photo is filed.
+  const counts = new Set((photos.value ?? []).map(countCategories))
+  counts.add(0)
+  if (categoryCount.value) counts.add(Number(categoryCount.value))
+  return [...counts].sort((a, b) => a - b)
+})
 const usedCategories = computed(() => {
   const used = new Set(photos.value?.flatMap(photo => photo.categorySlugs ?? []))
   return categories.value?.filter(item => used.has(item.slug)) ?? []
@@ -99,6 +109,7 @@ const visiblePhotos = computed(() => libraryPhotos.value.filter(photo =>
   matchesDate(photo) && matchesExif(photo) &&
   (!camera.value || modelOf(photo) === camera.value) &&
   (!location.value || placeOf(photo) === location.value) &&
+  (!categoryCount.value || countCategories(photo) === Number(categoryCount.value)) &&
   (!category.value || (category.value === '_none' ? !photo.categorySlugs?.length : photo.categorySlugs?.includes(category.value)))
 ))
 const visibleIndex = computed(() => new Map(visiblePhotos.value.map((photo, index) => [photo.id, index])))
@@ -114,12 +125,13 @@ onBeforeRouteLeave(to => {
 })
 
 watch(dateMode, mode => { if (mode === 'day') end.value = '' }, { flush: 'sync' })
-watch([filter, camera, location, category, dateMode, start, end, exifFilter], () => {
+watch([filter, camera, location, category, categoryCount, dateMode, start, end, exifFilter], () => {
   selected.value = []
+  keepCategories.value = true
   dragId.value = null
 }, { flush: 'sync' })
 function clearDetails() {
-  camera.value = location.value = category.value = ''
+  camera.value = location.value = category.value = categoryCount.value = ''
   exifFilter.value = ''
   start.value = end.value = ''
   dateMode.value = 'day'
@@ -332,6 +344,13 @@ useAdminFeedback(message,error)
         </select>
       </label>
       <label>
+        <span><UiIcon name="layers"/>分类数量</span>
+        <select v-model="categoryCount" aria-label="按分类数量筛选">
+          <option value="">不限数量</option>
+          <option v-for="count in categoryCounts" :key="count" :value="String(count)">{{ count }} 个</option>
+        </select>
+      </label>
+      <label>
         <span><UiIcon name="aperture"/>EXIF 信息</span>
         <select v-model="exifFilter" aria-label="按 EXIF 信息筛选">
           <option value="">全部照片</option>
@@ -374,7 +393,11 @@ useAdminFeedback(message,error)
             <option v-for="category in categories?.filter(item => item.active)" :key="category.slug" :value="category.slug">{{ category.name }}</option>
           </select>
         </label>
-        <button class="admin-secondary" :disabled="!visibleSelection.length || !bulkCategory" @click="apply({ categorySlugs: [bulkCategory] })">应用所选分类</button>
+        <label class="admin-check"><input v-model="keepCategories" type="checkbox">保留原分类</label>
+        <button class="admin-secondary" :disabled="!visibleSelection.length || !bulkCategory"
+          @click="apply(keepCategories ? { addCategorySlug: bulkCategory } : { categorySlugs: [bulkCategory] })">
+          {{ keepCategories ? '应用所选分类' : '替换原有分类' }}
+        </button>
       </div>
       <div class="library-actions">
         <button type="button" class="admin-quiet" aria-haspopup="dialog" :disabled="!visibleSelection.length" @click="requestRemoval()">移除所选</button>
@@ -389,7 +412,7 @@ useAdminFeedback(message,error)
          from keyboard ordering and every bulk action via visibleIndex. -->
     <fieldset v-else-if="photos?.length" v-show="visiblePhotos.length" ref="library" class="admin-photo-grid admin-photo-library" :disabled="restricted" :aria-busy="busy || uploading">
       <article
-        v-for="(photo, index) in libraryPhotos"
+        v-for="photo in libraryPhotos"
         v-show="visibleIndex.has(photo.id)"
         :key="photo.id"
         class="admin-photo-card"
@@ -408,8 +431,8 @@ useAdminFeedback(message,error)
         @dragover.prevent
         @drop.prevent="drop(visibleIndex.get(photo.id)!)"
       >
-        <UiProgressiveImage v-if="photo.image" :queue="thumbnails" :loading="index < initialThumbnails ? 'eager' : 'lazy'"
-          :src="thumbnailSrc(photo.image)" :alt="photo.image.alt" :width="photo.image.width" :height="photo.image.height"/>
+        <UiProgressiveImage v-if="photo.image" :queue="thumbnails" :loading="(visibleIndex.get(photo.id) ?? Infinity) < initialThumbnails ? 'eager' : 'lazy'"
+          :src="thumbnailSrc(photo.image)" :fallback-src="photo.image.src" :alt="photo.image.alt" :width="photo.image.width" :height="photo.image.height"/>
         <div v-else class="admin-photo-failed">
           {{ photo.error || '图片处理失败' }}
           <button class="admin-secondary" @click="retry(photo.id)">重试处理</button>
@@ -451,6 +474,7 @@ useAdminFeedback(message,error)
       :description="filter === 'draft' ? '新上传的照片会先保存在草稿。' : '可以在草稿中选择照片发布。'">
       <button type="button" class="admin-secondary" @click="clearFilters">查看全部照片</button>
     </UiEmptyState>
+    <UiBackToTop />
   </section>
 </template>
 
@@ -542,7 +566,7 @@ useAdminFeedback(message,error)
 .library-order small { color: var(--color-muted); font-size: .8rem; }
 .library-filters {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, .9fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) repeat(3, minmax(0, 1fr));
   gap: 1rem;
   width: 100%;
   min-width: 0;
@@ -606,6 +630,7 @@ useAdminFeedback(message,error)
   background: var(--color-accent);
 }
 .library-filing { flex: 1; }
+.library-filing .admin-check { margin: 0 .25rem; font-size: .9rem; white-space: nowrap; }
 .admin-bulk-category select { width: 10rem; min-height: 2.75rem; }
 .library-actions .admin-quiet { color: var(--ui-danger); }
 .admin-quiet[aria-haspopup="dialog"] { touch-action: manipulation; min-height: 44px; }
@@ -690,8 +715,17 @@ useAdminFeedback(message,error)
   .library-meter { margin-inline: 1rem; height: .35rem; }
   .library-selection { width: 100%; justify-content: space-between; }
 }
+@media (min-width: 741px) and (max-width: 920px) {
+  .library-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .library-results { grid-area: 2 / 3; align-self: end; }
+  .library-filing { flex-basis: 100%; }
+  .admin-bulk-category { flex: 1; }
+  .admin-bulk-category select { width: 100%; max-width: none; }
+  .library-actions { margin-left: auto; }
+}
 @media (max-width: 740px) {
   .library-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; padding: .9rem; }
+  .library-filters > label:last-of-type { grid-column: 1 / -1; }
   .library-date { justify-content: space-between; gap: .6rem; }
   .library-dates { width: 100%; gap: .4rem; }
   .library-filters .library-dates input[type="date"] { flex: 1; width: 0; padding: .35rem .45rem; font-size: .88rem; }
@@ -701,7 +735,9 @@ useAdminFeedback(message,error)
   .library-intake :deep(.upload-scene) { width: clamp(4.5rem, 22vw, 8rem); }
   .library-intake :deep(.upload-copy) { text-align: left; }
   .library-intake :deep(.upload-action) { grid-column: 1 / -1; width: 100%; padding-block: .6rem; }
-  .library-filing, .library-actions { width: 100%; flex-wrap: nowrap; }
+  .library-actions { width: 100%; flex-wrap: nowrap; }
+  .library-filing { flex-basis: 100%; }
+  .library-filing .admin-check { order: 1; flex-basis: 100%; margin: 0; }
   .admin-bulk-category { flex: 1; min-width: 0; }
   .admin-bulk-category select { width: 100%; min-width: 0; max-width: none; }
   .library-actions button { flex: 1; padding-inline: .3rem; }
