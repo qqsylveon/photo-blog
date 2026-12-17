@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { ObjectDirective } from 'vue'
 import JournalDoodle from '~/components/ui/JournalDoodle.vue'
 import type { AdminCategory, AdminPhoto } from '../../../shared/types/admin'
 import { defaultGalleryOrder, orderGalleryPhotos, type GalleryOrder } from '#shared/gallery-order'
@@ -9,6 +10,7 @@ import { useLikeUpdates } from '~/composables/useLikeUpdates'
 import { useAdminPhotoPublication } from '~/composables/useAdminPhotoPublication'
 import { adminPhotoLibraryKey, useAdminPhotoUploads } from '~/composables/useAdminPhotoUploads'
 import PhotoDropzone from '~/components/admin/PhotoDropzone.vue'
+import PhotoActionDock from '~/components/admin/PhotoActionDock.vue'
 import PhotoRemovalDialog from '~/components/admin/PhotoRemovalDialog.vue'
 import JournalFilters from '~/components/admin/JournalFilters.vue'
 
@@ -23,6 +25,32 @@ const categoryBySlug = computed(() => new Map(categories.value?.map(row => [row.
 const { data: orderData, error: orderError, refresh: reloadOrder } = await useFetch<{ galleryOrder: GalleryOrder }>('/api/admin/settings/gallery-order', { lazy: true })
 const thumbnails = useThumbnailQueue()
 const initialThumbnails = import.meta.server || useNuxtApp().isHydrating ? thumbnailLimit : 0
+
+// Wait for the real row height (wrapped titles and tags vary) before skipping
+// offscreen card contents. A single observer serves the whole library.
+// Mobile WebKit can miss scroll-to-image and visibility callbacks inside a
+// skipped card. Keep the normal touch layout and the same lazy-load queue.
+const skipOffscreen = import.meta.client && CSS.supports('content-visibility', 'auto')
+  && window.matchMedia('(hover: hover) and (pointer: fine)').matches
+let cardSizes: ResizeObserver | undefined
+const vMeasureCard: ObjectDirective<HTMLElement> = {
+  mounted(card) {
+    if (!skipOffscreen) return
+    cardSizes ??= new ResizeObserver(entries => {
+      for (const { target, contentRect } of entries) {
+        if (!contentRect.height || !(target instanceof HTMLElement)) continue
+        const size = `auto ${contentRect.height}px`
+        if (target.style.containIntrinsicBlockSize === size) continue
+        target.style.containIntrinsicBlockSize = size
+        target.style.contentVisibility = 'auto'
+      }
+    })
+    cardSizes.observe(card)
+  },
+  unmounted(card) { cardSizes?.unobserve(card) }
+}
+onBeforeUnmount(() => cardSizes?.disconnect())
+
 const { uploads, uploading, completedIds, run } = useAdminPhotoUploads()
 const { publication, publish } = useAdminPhotoPublication()
 const selected = ref<string[]>([]), busy = ref(false), error = ref(''), message = ref(''), bulkCategory = ref('')
@@ -381,7 +409,7 @@ useAdminFeedback(message,error)
         <button class="admin-quiet" type="button" :disabled="!narrowed && filter === 'all'" @click="clearFilters">重置筛选</button>
       </div>
     </fieldset>
-    <div class="library-dock">
+    <PhotoActionDock>
       <fieldset class="admin-library-controls" aria-label="批量操作" :disabled="restricted" :data-active="visibleSelection.length > 0">
         <div class="library-selection">
           <label class="admin-check">
@@ -400,17 +428,24 @@ useAdminFeedback(message,error)
           </label>
           <label class="admin-check"><input v-model="keepCategories" type="checkbox">保留原分类</label>
           <button class="admin-secondary" :disabled="!visibleSelection.length || !bulkCategory"
+            :aria-label="keepCategories ? '应用所选分类' : '替换原有分类'"
             @click="apply(keepCategories ? { addCategorySlug: bulkCategory } : { categorySlugs: [bulkCategory] })">
-            {{ keepCategories ? '应用所选分类' : '替换原有分类' }}
+            <span>{{ keepCategories ? '应用' : '替换' }}<span class="action-detail">{{ keepCategories ? '所选分类' : '原有分类' }}</span></span>
           </button>
         </div>
         <div class="library-actions">
-          <button type="button" class="admin-primary library-remove" aria-haspopup="dialog" :disabled="!visibleSelection.length" @click="requestRemoval($event)"><UiIcon name="trash"/>移除所选</button>
-          <button class="admin-secondary" :disabled="!visibleSelection.length" @click="apply({ status: 'draft' })">撤回所选</button>
-          <button class="admin-primary" :disabled="!visibleSelection.length" @click="publishSelected">发布所选</button>
+          <button type="button" class="admin-primary library-remove" aria-label="移除所选" aria-haspopup="dialog" :disabled="!visibleSelection.length" @click="requestRemoval($event)">
+            <UiIcon name="trash"/><span>移除<span class="action-detail">所选</span></span>
+          </button>
+          <button class="admin-secondary" aria-label="撤回所选" :disabled="!visibleSelection.length" @click="apply({ status: 'draft' })">
+            <span>撤回<span class="action-detail">所选</span></span>
+          </button>
+          <button class="admin-primary" aria-label="发布所选" :disabled="!visibleSelection.length" @click="publishSelected">
+            <span>发布<span class="action-detail">所选</span></span>
+          </button>
         </div>
       </fieldset>
-    </div>
+    </PhotoActionDock>
     <AdminPhotoPublicationProgress v-if="publication" :batch="publication" @dismiss="publication = null" />
     <UiSkeleton v-if="!photos && !loadError" variant="gallery" label="正在加载照片档案" :count="6"/>
     <UiEmptyState v-else-if="loadError" art="error" title="照片档案暂未加载。" description="照片仍然保留着，重新连接后即可继续整理。"><button class="admin-secondary" @click="refresh()">重新加载照片档案</button></UiEmptyState>
@@ -420,6 +455,7 @@ useAdminFeedback(message,error)
       <article
         v-for="photo in libraryPhotos"
         v-show="visibleIndex.has(photo.id)"
+        v-measure-card
         :key="photo.id"
         class="admin-photo-card"
         :data-selected="selected.includes(photo.id)"
@@ -616,16 +652,11 @@ useAdminFeedback(message,error)
 .library-results > * { white-space: nowrap; }
 .library-results strong { font-size: 1rem; color: var(--color-text); }
 .library-results button { font-size: .88rem; min-height: 2.7rem; }
-.admin-photo-library :deep(.image-placeholder::after) { animation-delay: .25s; }
-.admin-photo-library :deep(.progressive-image img) { transition: none; }
+/* Hundreds of waiting thumbnails must not each run an offscreen animation. */
+.admin-photo-library :deep(.image-placeholder) { display: none; }
+.admin-photo-library :deep(.image-placeholder::after) { content: none; animation: none; }
 /* Show cached pixels as soon as the browser paints them, even before hydration. */
-.admin-photo-library :deep([data-image-state="loading"] img[src]) { position: relative; z-index: 1; opacity: 1; color: transparent; }
-.library-dock {
-  position: sticky;
-  top: var(--workspace-sticky);
-  z-index: 20;
-  margin-bottom: 1rem;
-}
+.admin-photo-library :deep([data-image-state="loading"] img[src]) { opacity: 1; color: transparent; }
 .admin-library-controls {
   background: var(--color-surface);
   backdrop-filter: none;
@@ -671,19 +702,23 @@ useAdminFeedback(message,error)
   min-width: 0;
 }
 .admin-photo-card {
+  contain: layout paint style;
   display: flex;
   flex-direction: column;
   min-width: 0;
   padding: .5rem;
   border-radius: 1.55rem;
   background: var(--color-surface);
+  box-shadow: inset 0 1px 0 var(--glass-edge), var(--card-shadow);
+  scroll-margin-top: var(--workspace-sticky);
 }
 .admin-photo-card > .progressive-image, .admin-photo-failed {
   aspect-ratio: 1.35;
   height: auto;
   border-radius: 1.1rem;
 }
-.admin-photo-card :deep(.progressive-image img) { width: 100%; height: 100%; }
+.admin-photo-card > .progressive-image { contain: strict; }
+.admin-photo-card :deep(.progressive-image img) { position: absolute; inset: 0; width: 100%; height: 100%; transition: none; }
 .admin-photo-failed {
   padding: 3.3rem 1rem 1rem;
   align-content: center;
@@ -731,7 +766,8 @@ useAdminFeedback(message,error)
 }
 .library-photo-heading .ui-icon { width: 1rem; height: 1rem; fill: currentColor; color: color-mix(in srgb, var(--journal-blossom) 64%, var(--color-text)); }
 .admin-photo-fields .admin-row-actions { margin-top: auto; padding-top: .5rem; gap: .3rem; }
-.admin-photo-fields .admin-row-actions > * { gap: .35rem; padding-inline: .55rem; font-size: .88rem; }
+.admin-photo-fields .admin-row-actions > * { gap: .35rem; padding-inline: .55rem; font-size: .88rem; transition: none; }
+.admin-photo-fields .admin-row-actions > :hover:not(:disabled) { transform: none; }
 .admin-photo-fields .admin-row-actions .admin-quiet { margin-left: auto; }
 .admin-photo-card[data-selectable='true'] { cursor: pointer; }
 .admin-photo-dimensions {
@@ -783,7 +819,6 @@ useAdminFeedback(message,error)
   .library-intake :deep(.upload-scene) { width: clamp(4.5rem, 22vw, 8rem); }
   .library-intake :deep(.upload-copy) { text-align: left; }
   .library-intake :deep(.upload-action) { grid-column: 1 / -1; width: 100%; padding-block: .6rem; }
-  .library-dock { top: max(.5rem, env(safe-area-inset-top)); }
   .admin-library-controls {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
@@ -813,5 +848,70 @@ useAdminFeedback(message,error)
   .library-remove .ui-icon { display: none; }
   .library-filing button, .library-actions button { padding-inline: .25rem; font-size: .82rem; }
   .library-selection .admin-check, .library-filing .admin-check, .library-selection .admin-meta { font-size: .8rem; }
+}
+/* The available space is the gap between the navigation and theme controls,
+   not the whole viewport. Keep every action directly accessible. */
+@container photo-tools (min-width: 0px) {
+  .admin-library-controls {
+    flex-wrap: nowrap;
+    gap: .75rem;
+    max-width: 68rem;
+    margin-inline: auto;
+    padding: .45rem .65rem .45rem .95rem;
+    border-radius: 1.25rem;
+    box-shadow: inset 0 1px 0 var(--glass-edge);
+    white-space: nowrap;
+  }
+  .library-selection, .library-filing, .library-actions { width: auto; flex-wrap: nowrap; gap: .5rem; }
+  .library-selection .admin-meta { min-width: 0; }
+  .library-filing { flex: 1 1 auto; min-width: 0; }
+  .library-filing .admin-check { margin: 0; }
+  .admin-bulk-category { flex: 1; min-width: 0; max-width: 12rem; }
+  .admin-library-controls .admin-bulk-category select {
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    min-height: 2.4rem;
+    padding-block: .25rem;
+    border-radius: .8rem;
+    font-size: .88rem;
+    text-overflow: ellipsis;
+  }
+  .admin-library-controls button { min-height: 2.4rem; padding: .38rem .8rem; font-size: .88rem; }
+  .admin-library-controls .admin-check { gap: .4rem; font-size: .87rem; }
+}
+@container photo-tools (max-width: 930px) {
+  .selection-detail, .action-detail { display: none; }
+  .admin-library-controls { gap: .55rem; padding-inline: .65rem; }
+  .admin-library-controls button { padding-inline: .65rem; }
+  .library-actions, .library-filing { gap: .35rem; }
+}
+@container photo-tools (max-width: 670px) {
+  .library-remove .ui-icon { display: none; }
+  .admin-library-controls button { padding-inline: .5rem; }
+}
+@container photo-tools (max-width: 599px) {
+  .admin-library-controls {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: .25rem .5rem;
+    padding: .2rem .5rem;
+    border-radius: 1rem;
+  }
+  .library-actions { grid-area: 1 / 2; justify-self: end; margin: 0; }
+  .library-filing { grid-area: 2 / 1 / 3 / -1; }
+  .admin-bulk-category { max-width: none; }
+  .admin-library-controls button, .admin-library-controls .admin-bulk-category select {
+    height: 1.8rem;
+    min-height: 0;
+    font-size: .82rem;
+    padding-block: 0;
+  }
+  .admin-library-controls .admin-meta, .admin-library-controls .admin-check { font-size: .8rem; }
+}
+@container photo-tools (max-width: 360px) {
+  .admin-library-controls { gap: .25rem; }
+  .admin-library-controls button { padding-inline: .45rem; }
+  .library-actions, .library-selection { gap: .25rem; }
 }
 </style>

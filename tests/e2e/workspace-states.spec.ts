@@ -215,7 +215,7 @@ test('keeps ready cards across combined filters and opens the viewer while admin
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
 })
 
-test('opens on published photos, combines category counts and offers a return to top', async ({ page }, testInfo) => {
+test('opens on published photos, combines category counts and offers a return to top', async ({ page, isMobile }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await login(page)
   await page.goto('/admin/posts')
@@ -259,29 +259,45 @@ test('opens on published photos, combines category counts and offers a return to
   await expect(count).toHaveValue('')
   await expect(cards).toHaveCount(32)
   await expect(page.locator('html')).toHaveClass(/lenis/)
-  if (!testInfo.project.use.isMobile) {
-    await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
+  const toolbar = page.getByRole('group', { name: '批量操作' })
+  const docked = page.locator('.admin-header .admin-library-controls')
+  const inline = page.locator('.admin-main .admin-library-controls')
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
+  await expect(inline).toHaveCount(1)
+  if (!isMobile) {
     await page.mouse.move(100, 250)
     await page.mouse.wheel(0, 1000)
     await expect(page.locator('html')).toHaveClass(/lenis-smooth/)
     await expect.poll(() => page.evaluate(() => scrollY)).toBe(700)
   }
+  await expect(cards.first()).toHaveCSS('backdrop-filter', 'none')
+  expect(await page.evaluate(() => document.querySelector('.admin-photo-library')!.getAnimations({ subtree: true })
+    .some(animation => (animation as CSSAnimation).animationName === 'skeleton-sheen'))).toBe(false)
+  const height = await page.evaluate(() => document.documentElement.scrollHeight)
   await page.evaluate(() => window.scrollTo({ top: 2100, behavior: 'instant' }))
-  const toolbar = page.getByRole('group', { name: '批量操作' })
+  await expect(isMobile ? inline : docked).toHaveCount(1)
   await expect(toolbar).toBeInViewport({ ratio: 1 })
-  const sticky = await toolbar.evaluate(el => ({
-    y: el.getBoundingClientRect().top, inset: parseFloat(getComputedStyle(el.parentElement!).top),
-    header: document.querySelector('.admin-header')!.getBoundingClientRect().bottom
-  }))
-  expect(sticky.y).toBeCloseTo(sticky.inset, 0)
-  expect(sticky.y).toBeGreaterThanOrEqual(sticky.header)
+  expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(height)
+  if (isMobile) {
+    await expect.poll(() => toolbar.evaluate(el => el.getBoundingClientRect().top)).toBeCloseTo(8, 0)
+  } else {
+    await expect.poll(() => docked.evaluate(el => {
+      const header = el.closest('header')!
+      const rect = el.getBoundingClientRect()
+      return rect.left >= header.querySelector('nav')!.getBoundingClientRect().right &&
+        rect.right <= header.querySelector('.theme-selector')!.getBoundingClientRect().left &&
+        rect.top >= 0 && rect.bottom <= header.getBoundingClientRect().bottom && el.scrollWidth <= el.clientWidth + 1
+    })).toBe(true)
+  }
   await page.getByLabel('全选可用照片').check()
   await page.getByLabel('统一分类').selectOption('nature')
   await expect(toolbar.getByRole('button', { name: '应用所选分类' })).toBeEnabled()
   await expect(toolbar.getByRole('button', { name: '移除所选' })).toBeInViewport()
-  await page.getByLabel('全选可用照片').uncheck()
   await page.getByRole('button', { name: '返回顶部' }).click()
   await expect.poll(() => page.evaluate(() => scrollY)).toBe(0)
+  await expect(inline).toHaveCount(1)
+  await expect(inline.getByLabel('统一分类')).toHaveValue('nature')
+  await expect(inline.getByLabel('全选可用照片')).toBeChecked()
 })
 
 test('drags category rows and persists edits in a single explicit save', async ({ page }) => {

@@ -101,7 +101,7 @@
 .admin-library-controls { padding:1rem 1.2rem; border-radius:16px; gap:12px; background:color-mix(in srgb,var(--color-surface) 50%,transparent); }
 .admin-bulk-category { font-size:14px; }
 .admin-bulk-category select { border-radius:10px; min-height:42px; }
-.admin-photo-card { border-radius:17px; transition:border-color 160ms ease,box-shadow 160ms ease; }
+.admin-photo-card { border-radius:17px; }
 .admin-photo-card[data-selected="true"] { border-color:var(--color-accent); box-shadow:0 0 0 2px color-mix(in srgb,var(--color-accent) 16%,transparent); }
 .admin-photo-card:hover { border-color:color-mix(in srgb,var(--color-muted) 55%,transparent); }
 .admin-photo-fields { gap:12px; padding:1.2rem; }
@@ -203,11 +203,11 @@
 .theme-selector__choice .ui-icon { width:15px; height:15px; }
 .theme-selector { overflow:hidden; }
 .theme-selector__choice[aria-pressed=true] { background:transparent; box-shadow:none; color:var(--color-text); }
-.moment-card,.admin-moment-item,.admin-photo-card,.admin-form fieldset,.admin-post-publish,.admin-library-controls,.admin-stats,.admin-category-new,.admin-category-row,.about-profile,.admin-login { background:var(--glass-fill); border:1px solid var(--color-line); box-shadow:inset 0 1px 0 var(--glass-edge),var(--card-shadow); -webkit-backdrop-filter:blur(7px) saturate(1.07); backdrop-filter:blur(7px) saturate(1.07); }
+.moment-card,.admin-moment-item,.admin-form fieldset,.admin-post-publish,.admin-library-controls,.admin-stats,.admin-category-new,.admin-category-row,.about-profile,.admin-login { background:var(--glass-fill); border:1px solid var(--color-line); box-shadow:inset 0 1px 0 var(--glass-edge),var(--card-shadow); -webkit-backdrop-filter:blur(7px) saturate(1.07); backdrop-filter:blur(7px) saturate(1.07); }
 .admin-login { border-radius:24px; }
 .moment-card { border-radius:24px 12px 24px 24px; }
 .moment-card::before { inset:0; height:auto; border-radius:inherit; pointer-events:none; background:linear-gradient(128deg,var(--glass-edge),transparent 38%); opacity:.24; transform:none; }
-.moment-card,.admin-moment-item,.admin-photo-card { transition:transform 320ms cubic-bezier(.2,.75,.25,1),box-shadow 320ms ease,border-color 240ms ease; }
+.moment-card,.admin-moment-item { transition:transform 320ms cubic-bezier(.2,.75,.25,1),box-shadow 320ms ease,border-color 240ms ease; }
 .admin-photo-card { position:relative; }
 .admin-photo-fields { border-top:1px solid var(--glass-edge); }
 .admin-photo-card[data-dragging=true] { opacity:.6; transform:none; }
@@ -225,7 +225,7 @@
 .admin-secondary,.admin-action-link,.moments-more,.gallery-more button { background:var(--glass-fill); box-shadow:inset 0 1px 0 var(--glass-edge); }
 .admin-moment-item .admin-row-actions a { padding:8px 12px; }
 @media(hover:hover) and (pointer:fine) {
-  .moment-card:hover,.admin-moment-item:hover,.admin-photo-card:not([data-dragging=true]):hover { transform:translateY(-3px); border-color:color-mix(in srgb,var(--color-accent) 42%,var(--color-line)); }
+  .moment-card:hover,.admin-moment-item:hover { transform:translateY(-3px); border-color:color-mix(in srgb,var(--color-accent) 42%,var(--color-line)); }
   .moment-card:hover .moment-ornament { border-color:color-mix(in srgb,currentColor 38%,transparent); }
   .admin-primary:hover:not(:disabled),.admin-secondary:hover:not(:disabled),.admin-action-link:hover,.gallery-more button:hover:not(:disabled),.moments-more:hover:not(:disabled) { transform:translateY(-1px); }
 }
@@ -240,7 +240,7 @@
   .theme-selector__label { display:none; }
   .theme-selector__choice .ui-icon { width:16px; height:16px; }
   .gallery-invitation h1 { letter-spacing:.02em; --home-quote-base-size:clamp(1.25rem,6vw,1.65rem); }
-  .moment-card,.admin-photo-card,.admin-moment-item { -webkit-backdrop-filter:blur(4px); backdrop-filter:blur(4px); }
+  .moment-card,.admin-moment-item { -webkit-backdrop-filter:blur(4px); backdrop-filter:blur(4px); }
 }
 /* Keep the night sky continuous behind the controls. Reinstate glass once
    photos or text can scroll under the sticky header. */
