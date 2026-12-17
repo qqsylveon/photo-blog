@@ -19,6 +19,11 @@ import type { LikeState } from '../../shared/types/like'
 import { likeVisitor, writeLike } from './likes'
 
 const text = (max: number) => z.string().trim().max(max)
+const categorySchema = z.object({
+  slug: text(80).min(1).regex(/^[a-z0-9-]+$/), name: text(40).min(1), active: z.boolean(),
+  position: z.number().int().min(0).max(1000)
+})
+const categoryListSchema = z.array(categorySchema.omit({ position: true })).max(1001)
 const categorySlugsSchema = z.array(text(80)).max(20)
 const updateSchema = z.object({
   title: text(120).optional(), capturedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => Number.isFinite(Date.parse(value))).optional(),
@@ -173,9 +178,19 @@ export class JournalStore {
     return (this.db.prepare('SELECT payload FROM categories').all() as { payload: string }[]).map(row => JSON.parse(row.payload) as AdminCategory).sort((a, b) => a.position - b.position)
   }
   saveCategory(input: unknown): AdminCategory {
-    const category = z.object({ slug: text(80).min(1).regex(/^[a-z0-9-]+$/), name: text(40).min(1), active: z.boolean(), position: z.number().int().min(0).max(1000) }).parse(input)
+    const category = categorySchema.parse(input)
     this.db.prepare('INSERT INTO categories VALUES(?,?) ON CONFLICT(slug) DO UPDATE SET payload=excluded.payload').run(category.slug, JSON.stringify(category))
     return category
+  }
+  saveCategories(input: unknown): AdminCategory[] {
+    const rows = categoryListSchema.parse(input)
+    return this.transaction(() => {
+      const remaining = new Set(this.listCategories().map(row => row.slug))
+      if (rows.length !== remaining.size || rows.some(row => !remaining.delete(row.slug))) {
+        throw new Error('分类列表已变化，请刷新后重试')
+      }
+      return rows.map((row, position) => this.saveCategory({ ...row, position }))
+    })
   }
   publicPhotos(): GalleryPhoto[] {
     const categories = this.listCategories().filter(category => category.active)

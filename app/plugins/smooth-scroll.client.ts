@@ -16,10 +16,15 @@ export default defineNuxtPlugin(nuxtApp => {
   }
   const configure = () => {
     lenis?.destroy(); lenis = undefined
-    if (!preference.matches && !location.pathname.startsWith('/admin')) lenis = new Lenis({ autoRaf: true, lerp: .065, wheelMultiplier: .7, smoothWheel: true, anchors: true, prevent: node => {
-      const native=node.closest<HTMLElement>('[data-native-scroll]')
-      return Boolean(node.closest('.photo-lightbox, .route-curtain, .admin-shell')) || document.body.style.position === 'fixed' || Boolean(native&&getComputedStyle(native).overflowY==='auto')
-    } })
+    if (!preference.matches) lenis = new Lenis({
+      autoRaf: true, lerp: .065, wheelMultiplier: .7, smoothWheel: true, anchors: true,
+      allowNestedScroll: location.pathname.startsWith('/admin'),
+      prevent: node => {
+        const native = node.closest<HTMLElement>('[data-native-scroll]')
+        return Boolean(node.closest('.photo-lightbox, .route-curtain, dialog')) ||
+          document.body.style.position === 'fixed' || Boolean(native && getComputedStyle(native).overflowY === 'auto')
+      }
+    })
     if (locked) lenis?.stop()
   }
   nuxtApp.vueApp.provide(pageScrollLockKey, (value: boolean) => {

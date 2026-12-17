@@ -19,6 +19,7 @@ useLikeUpdates('photo', (id, { likeCount }) => {
   if (photos.value) photos.value = photos.value.map(photo => photo.id === id ? { ...photo, likeCount } : photo)
 })
 const { data: categories } = await useFetch<AdminCategory[]>('/api/admin/categories', { key: 'photo-category-options', lazy: true })
+const categoryBySlug = computed(() => new Map(categories.value?.map(row => [row.slug, row])))
 const { data: orderData, error: orderError, refresh: reloadOrder } = await useFetch<{ galleryOrder: GalleryOrder }>('/api/admin/settings/gallery-order', { lazy: true })
 const thumbnails = useThumbnailQueue()
 const initialThumbnails = import.meta.server || useNuxtApp().isHydrating ? thumbnailLimit : 0
@@ -183,8 +184,11 @@ function uploadFiles(files: File[]) {
 function photoOrientation({ width, height }: NonNullable<AdminPhoto['image']>) {
   return width > height ? '横拍' : width < height ? '竖拍' : '方形'
 }
-function requestRemoval(photo?: AdminPhoto) {
+function requestRemoval(event: MouseEvent, photo?: AdminPhoto) {
   if (restricted.value || removal.value.length) return
+  // WebKit does not focus tapped buttons. Give the dialog a return target.
+  const trigger = event.currentTarget as HTMLButtonElement
+  trigger.focus({ preventScroll: true })
   removalError.value = ''
   // Keep the confirmation preview and the submitted IDs tied to the same selection.
   const ids = new Set(visibleSelection.value)
@@ -377,34 +381,36 @@ useAdminFeedback(message,error)
         <button class="admin-quiet" type="button" :disabled="!narrowed && filter === 'all'" @click="clearFilters">重置筛选</button>
       </div>
     </fieldset>
-    <fieldset class="admin-library-controls" aria-label="批量操作" :disabled="restricted" :data-active="visibleSelection.length > 0">
-      <div class="library-selection">
-        <label class="admin-check">
-          <input type="checkbox" :checked="allSelected" :indeterminate="visibleSelection.length > 0 && !allSelected" :disabled="!selectable.length" @change="selectAll">
-          全选可用照片
-        </label>
-        <span class="admin-meta" aria-live="polite">已选 {{ visibleSelection.length }} 张</span>
-      </div>
-      <div class="library-filing">
-        <label class="admin-bulk-category">
-          <span class="admin-sort-instructions">统一分类</span>
-          <select v-model="bulkCategory" aria-label="统一分类">
-            <option value="">选择分类</option>
-            <option v-for="category in categories?.filter(item => item.active)" :key="category.slug" :value="category.slug">{{ category.name }}</option>
-          </select>
-        </label>
-        <label class="admin-check"><input v-model="keepCategories" type="checkbox">保留原分类</label>
-        <button class="admin-secondary" :disabled="!visibleSelection.length || !bulkCategory"
-          @click="apply(keepCategories ? { addCategorySlug: bulkCategory } : { categorySlugs: [bulkCategory] })">
-          {{ keepCategories ? '应用所选分类' : '替换原有分类' }}
-        </button>
-      </div>
-      <div class="library-actions">
-        <button type="button" class="admin-quiet" aria-haspopup="dialog" :disabled="!visibleSelection.length" @click="requestRemoval()">移除所选</button>
-        <button class="admin-secondary" :disabled="!visibleSelection.length" @click="apply({ status: 'draft' })">撤回所选</button>
-        <button class="admin-primary" :disabled="!visibleSelection.length" @click="publishSelected">发布所选</button>
-      </div>
-    </fieldset>
+    <div class="library-dock">
+      <fieldset class="admin-library-controls" aria-label="批量操作" :disabled="restricted" :data-active="visibleSelection.length > 0">
+        <div class="library-selection">
+          <label class="admin-check">
+            <input type="checkbox" aria-label="全选可用照片" :checked="allSelected" :indeterminate="visibleSelection.length > 0 && !allSelected" :disabled="!selectable.length" @change="selectAll">
+            <span>全选<span class="selection-detail">可用照片</span></span>
+          </label>
+          <span class="admin-meta" aria-live="polite">已选 {{ visibleSelection.length }} 张</span>
+        </div>
+        <div class="library-filing">
+          <label class="admin-bulk-category">
+            <span class="admin-sort-instructions">统一分类</span>
+            <select v-model="bulkCategory" aria-label="统一分类">
+              <option value="">选择分类</option>
+              <option v-for="category in categories?.filter(item => item.active)" :key="category.slug" :value="category.slug">{{ category.name }}</option>
+            </select>
+          </label>
+          <label class="admin-check"><input v-model="keepCategories" type="checkbox">保留原分类</label>
+          <button class="admin-secondary" :disabled="!visibleSelection.length || !bulkCategory"
+            @click="apply(keepCategories ? { addCategorySlug: bulkCategory } : { categorySlugs: [bulkCategory] })">
+            {{ keepCategories ? '应用所选分类' : '替换原有分类' }}
+          </button>
+        </div>
+        <div class="library-actions">
+          <button type="button" class="admin-primary library-remove" aria-haspopup="dialog" :disabled="!visibleSelection.length" @click="requestRemoval($event)"><UiIcon name="trash"/>移除所选</button>
+          <button class="admin-secondary" :disabled="!visibleSelection.length" @click="apply({ status: 'draft' })">撤回所选</button>
+          <button class="admin-primary" :disabled="!visibleSelection.length" @click="publishSelected">发布所选</button>
+        </div>
+      </fieldset>
+    </div>
     <AdminPhotoPublicationProgress v-if="publication" :batch="publication" @dismiss="publication = null" />
     <UiSkeleton v-if="!photos && !loadError" variant="gallery" label="正在加载照片档案" :count="6"/>
     <UiEmptyState v-else-if="loadError" art="error" title="照片档案暂未加载。" description="照片仍然保留着，重新连接后即可继续整理。"><button class="admin-secondary" @click="refresh()">重新加载照片档案</button></UiEmptyState>
@@ -453,10 +459,17 @@ useAdminFeedback(message,error)
             <span>{{ photo.image.width }} × {{ photo.image.height }} px</span>
             <span class="admin-photo-dimensions__orientation">{{ photoOrientation(photo.image) }}</span>
           </div>
+          <div class="photo-tags" role="group" aria-label="照片分类">
+            <span v-for="tag in photo.categorySlugs" :key="tag" class="photo-tag" :data-disabled="categoryBySlug.get(tag)?.active === false">
+              <UiCategoryLabel :name="categoryBySlug.get(tag)?.name || tag" />
+              <span v-if="categoryBySlug.get(tag)?.active === false">（已停用）</span>
+            </span>
+            <span v-if="!photo.categorySlugs?.length" class="photo-tag unfiled">未分类</span>
+          </div>
           <div class="admin-row-actions">
             <button class="admin-secondary" @click="navigateTo('/admin/photos/' + photo.id)"><UiIcon name="edit"/>编辑</button>
             <a v-if="photo.status === 'published'" :href="'/gallery?photo=' + photo.id" target="_blank" rel="noopener" class="admin-action-link"><UiIcon name="eye"/>查看</a>
-            <button type="button" class="admin-quiet" aria-haspopup="dialog" @click.stop="requestRemoval(photo)"><UiIcon name="trash"/>移除</button>
+            <button type="button" class="admin-quiet" aria-haspopup="dialog" @click.stop="requestRemoval($event, photo)"><UiIcon name="trash"/>移除</button>
           </div>
         </div>
       </article>
@@ -607,9 +620,19 @@ useAdminFeedback(message,error)
 .admin-photo-library :deep(.progressive-image img) { transition: none; }
 /* Show cached pixels as soon as the browser paints them, even before hydration. */
 .admin-photo-library :deep([data-image-state="loading"] img[src]) { position: relative; z-index: 1; opacity: 1; color: transparent; }
+.library-dock {
+  position: sticky;
+  top: var(--workspace-sticky);
+  z-index: 20;
+  margin-bottom: 1rem;
+}
 .admin-library-controls {
+  background: var(--color-surface);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: inset 0 1px 0 var(--glass-edge), 0 5px 18px color-mix(in srgb, var(--shadow-ink) 8%, transparent);
   justify-content: space-between;
-  margin: 0 0 1rem;
+  margin: 0;
   gap: .8rem;
   padding: .9rem 1.15rem;
   min-width: 0;
@@ -632,7 +655,15 @@ useAdminFeedback(message,error)
 .library-filing { flex: 1; }
 .library-filing .admin-check { margin: 0 .25rem; font-size: .9rem; white-space: nowrap; }
 .admin-bulk-category select { width: 10rem; min-height: 2.75rem; }
-.library-actions .admin-quiet { color: var(--ui-danger); }
+.library-actions .library-remove {
+  background: var(--ui-danger);
+  border-color: var(--ui-danger);
+  color: var(--color-elevated);
+  touch-action: manipulation;
+}
+.library-actions .library-remove:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ui-danger) 88%, var(--color-text));
+}
 .admin-quiet[aria-haspopup="dialog"] { touch-action: manipulation; min-height: 44px; }
 .admin-photo-library {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
@@ -675,6 +706,23 @@ useAdminFeedback(message,error)
 .library-pick .admin-selection-label { font-size: .78rem; padding-inline-end: .25rem; }
 .admin-photo-fields { display: flex; flex-direction: column; flex: 1; gap: .45rem; padding: .85rem .55rem .25rem; border: 0; }
 .admin-photo-fields .admin-meta { font-size: .84rem; overflow-wrap: anywhere; margin: 0; }
+.photo-tags { display: flex; flex-wrap: wrap; gap: .35rem; }
+.photo-tag {
+  max-width: 100%;
+  padding: .16rem .6rem;
+  border-radius: 1rem;
+  border: 1px solid color-mix(in srgb, var(--ui-success) 18%, transparent);
+  color: var(--ui-success);
+  background: color-mix(in srgb, var(--ui-success) 8%, transparent);
+  font-size: .8rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.photo-tag.unfiled, .photo-tag[data-disabled="true"] {
+  color: var(--color-muted);
+  background: transparent;
+  border: 1px dashed var(--color-line);
+}
 .library-photo-heading { display: flex; align-items: baseline; justify-content: space-between; gap: .45rem; }
 .library-photo-heading h2 { min-width: 0; overflow-wrap: anywhere; }
 .library-photo-heading [data-photo-likes] {
@@ -735,20 +783,35 @@ useAdminFeedback(message,error)
   .library-intake :deep(.upload-scene) { width: clamp(4.5rem, 22vw, 8rem); }
   .library-intake :deep(.upload-copy) { text-align: left; }
   .library-intake :deep(.upload-action) { grid-column: 1 / -1; width: 100%; padding-block: .6rem; }
-  .library-actions { width: 100%; flex-wrap: nowrap; }
-  .library-filing { flex-basis: 100%; }
-  .library-filing .admin-check { order: 1; flex-basis: 100%; margin: 0; }
-  .admin-bulk-category { flex: 1; min-width: 0; }
+  .library-dock { top: max(.5rem, env(safe-area-inset-top)); }
+  .admin-library-controls {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: .55rem;
+    padding: .75rem;
+  }
+  .library-selection { justify-content: start; gap: .5rem; }
+  .library-selection .admin-meta { min-width: 0; }
+  .library-actions { grid-column: 1 / -1; flex-wrap: nowrap; }
+  .library-filing { display: contents; }
+  .library-filing .admin-check { grid-area: 1 / 2; justify-self: end; margin: 0; }
+  .admin-bulk-category { min-width: 0; }
   .admin-bulk-category select { width: 100%; min-width: 0; max-width: none; }
   .library-actions button { flex: 1; padding-inline: .3rem; }
 }
 @media (max-width: 600px) {
-  .admin-library-controls { padding: .85rem; }
+  .selection-detail { display: none; }
   .admin-stats { gap: .5rem; }
   .library-heading { margin-top: 1rem; justify-content: center; }
   .admin-photo-stat { flex-direction: column; }
   .library-actions { gap: .25rem; }
   .library-actions button { font-size: .85rem; }
   .library-meter { margin-inline: .5rem; }
+}
+@media (max-width: 380px) {
+  .library-remove .ui-icon { display: none; }
+  .library-filing button, .library-actions button { padding-inline: .25rem; font-size: .82rem; }
+  .library-selection .admin-check, .library-filing .admin-check, .library-selection .admin-meta { font-size: .8rem; }
 }
 </style>

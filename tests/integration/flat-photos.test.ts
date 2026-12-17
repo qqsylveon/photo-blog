@@ -13,6 +13,25 @@ const store = () => { const db = new JournalStore(':memory:', false); stores.pus
 const asset = (id: string) => ({ id, processingStatus: 'ready' as const, originalKey: `${id}.original`, image: { src: `/media/${id}/1280.webp`, srcset: '', width: 800, height: 1200, alt: id }, exif: { camera: 'SONY', capturedAt: '2026-08-19T12:37:12+08:00' } })
 
 describe('independent photos', () => {
+  it('commits the complete category order without changing photo tags or partially saving invalid lists', () => {
+    const db = store()
+    db.createPhoto(asset('a'))
+    db.updatePhoto('a', { categorySlugs: ['nature'] })
+    const rows = db.listCategories().reverse()
+    rows[0]!.name = '新分类名'
+    rows[1]!.active = false
+    const saved = db.saveCategories(rows)
+    expect(saved).toEqual(rows.map((row, position) => ({ ...row, position })))
+    expect(db.listCategories()).toEqual(saved)
+    expect(db.getPhoto('a')?.categorySlugs).toEqual(['nature'])
+    rows[0]!.name = '不应保存'
+    expect(() => db.saveCategories(rows.slice(0, -1))).toThrow()
+    expect(() => db.saveCategories([...rows.slice(0, -1), rows[0]])).toThrow()
+    expect(() => db.saveCategories([...rows.slice(0, -1), { ...rows.at(-1), slug: 'unknown' }])).toThrow()
+    expect(() => db.saveCategories([...rows.slice(0, -1), { ...rows.at(-1), name: ' ' }])).toThrow()
+    expect(db.listCategories()).toEqual(saved)
+  })
+
   it('adds a category once to each selected photo without losing existing tags', () => {
     const db = store()
     db.createPhoto(asset('a'))

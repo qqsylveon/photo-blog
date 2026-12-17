@@ -215,7 +215,8 @@ test('keeps ready cards across combined filters and opens the viewer while admin
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
 })
 
-test('opens on published photos, combines category counts and offers a return to top', async ({ page }) => {
+test('opens on published photos, combines category counts and offers a return to top', async ({ page }, testInfo) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
   await login(page)
   await page.goto('/admin/posts')
   await expect(page.locator('html')).toHaveAttribute('data-app-ready', 'true')
@@ -237,6 +238,8 @@ test('opens on published photos, combines category counts and offers a return to
   await expect(bar.getByRole('button', { pressed: true })).toHaveText('已发布')
   const cards = page.locator('.admin-photo-card:visible')
   await expect(cards).toHaveCount(31)
+  await expect(page.locator('[data-admin-photo-id="tag-0"] .photo-tag')).toHaveText('未分类')
+  await expect(page.locator('[data-admin-photo-id="tag-3"] .photo-tag')).toHaveText(['自然', '人像'])
   const count = page.getByLabel('按分类数量筛选')
   await count.selectOption('0')
   await expect(cards).toHaveCount(8)
@@ -255,9 +258,67 @@ test('opens on published photos, combines category counts and offers a return to
   await page.getByRole('button', { name: '重置筛选' }).click()
   await expect(count).toHaveValue('')
   await expect(cards).toHaveCount(32)
-  await page.evaluate(() => window.scrollTo({ top: 1200, behavior: 'instant' }))
+  await expect(page.locator('html')).toHaveClass(/lenis/)
+  if (!testInfo.project.use.isMobile) {
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
+    await page.mouse.move(100, 250)
+    await page.mouse.wheel(0, 1000)
+    await expect(page.locator('html')).toHaveClass(/lenis-smooth/)
+    await expect.poll(() => page.evaluate(() => scrollY)).toBe(700)
+  }
+  await page.evaluate(() => window.scrollTo({ top: 2100, behavior: 'instant' }))
+  const toolbar = page.getByRole('group', { name: '批量操作' })
+  await expect(toolbar).toBeInViewport({ ratio: 1 })
+  const sticky = await toolbar.evaluate(el => ({
+    y: el.getBoundingClientRect().top, inset: parseFloat(getComputedStyle(el.parentElement!).top),
+    header: document.querySelector('.admin-header')!.getBoundingClientRect().bottom
+  }))
+  expect(sticky.y).toBeCloseTo(sticky.inset, 0)
+  expect(sticky.y).toBeGreaterThanOrEqual(sticky.header)
+  await page.getByLabel('全选可用照片').check()
+  await page.getByLabel('统一分类').selectOption('nature')
+  await expect(toolbar.getByRole('button', { name: '应用所选分类' })).toBeEnabled()
+  await expect(toolbar.getByRole('button', { name: '移除所选' })).toBeInViewport()
+  await page.getByLabel('全选可用照片').uncheck()
   await page.getByRole('button', { name: '返回顶部' }).click()
   await expect.poll(() => page.evaluate(() => scrollY)).toBe(0)
+})
+
+test('drags category rows and persists edits in a single explicit save', async ({ page }) => {
+  await login(page)
+  const url = '/api/admin/categories'
+  const before = await (await page.request.get(url)).json()
+  await page.getByRole('link', { name: '分类', exact: true }).click()
+  const list = page.locator('.admin-category-list')
+  const handles = list.locator('.category-grip')
+  await expect(handles).toHaveCount(before.length)
+  const save = list.getByRole('button', { name: '保存全部' })
+  await expect(save).toBeDisabled()
+  const writes: string[] = []
+  page.on('request', req => {
+    if (req.url().includes(url) && req.method() === 'PUT') writes.push(new URL(req.url()).pathname)
+  })
+  await list.evaluate(el => el.scrollIntoView({block: 'start'}))
+  await handles.first().dragTo(handles.nth(1))
+  await expect(list.locator('.row-slug').first()).toHaveText(before[1].slug)
+  await list.locator('.row-name input').first().fill('湖边 🌸')
+  await expect(page.locator('.category-preview')).toContainText('湖边 🌸')
+  expect(writes).toEqual([])
+  try {
+    await save.click()
+    await expect(save).toBeDisabled()
+    await expect(list.locator('.is-edited')).toHaveCount(0)
+    expect(writes).toEqual([url + '/bulk'])
+    await page.getByRole('link', { name: '照片', exact: true }).click()
+    await expect(page.getByLabel('统一分类').locator('option').nth(1)).toHaveText('湖边 🌸')
+    await page.getByRole('link', { name: '分类', exact: true }).click()
+    await expect(list).toBeVisible()
+    await page.reload()
+    await expect(list.locator('.row-slug').first()).toHaveText(before[1].slug)
+    await expect(list.locator('.row-name input').first()).toHaveValue('湖边 🌸')
+  } finally {
+    expect((await page.request.put(url + '/bulk', { data: before })).ok()).toBe(true)
+  }
 })
 
 test('filters the displayed capture day, inclusive ranges and missing EXIF without losing ready cards', async ({ page }) => {

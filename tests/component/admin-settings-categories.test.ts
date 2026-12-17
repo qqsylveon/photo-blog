@@ -67,16 +67,22 @@ describe('editing photo categories', () => {
       data, pending: ref(false), error: ref(null),
       refresh: async () => { data.value = structuredClone(saved) }
     }))
-    vi.stubGlobal('$fetch', async (_url: string, { body }: { body: AdminCategory }) => {
+    vi.stubGlobal('$fetch', vi.fn(async (url: string, { body }: { body: AdminCategory | AdminCategory[] }) => {
+      if (Array.isArray(body)) {
+        expect(url).toBe('/api/admin/categories/bulk')
+        saved = body.map((item, position) => ({ ...item, position }))
+        return structuredClone(saved)
+      }
       saved = saved.filter(item => item.slug !== body.slug).concat({ ...body })
       return { ...body }
-    })
+    }))
   })
 
   it('previews the public order and visibility of edited labels and focuses the selected name', async () => {
     const page = await openPage(Categories)
     const [river, bike] = page.findAll('.admin-category-row')
-    await river!.get('input[type="number"]').setValue('3')
+    expect(page.find('input[type="number"]').exists()).toBe(false)
+    await river!.get('.category-grip').trigger('keydown', { key: 'ArrowDown' })
     await river!.get('input[maxlength="40"]').setValue('晚风 🌸')
     const preview = page.get('[aria-label="摄影集分类预览"]')
     expect(preview.findAll('button').map(button => button.text())).toEqual(['骑车 🚴🏻‍♂️', '晚风 🌸'])
@@ -88,16 +94,36 @@ describe('editing photo categories', () => {
     page.unmount()
   })
 
-  it('keeps other edits local when saving one category and refreshing the list', async () => {
+  it('saves names, visibility and the new order together only on submit', async () => {
     const page = await openPage(Categories)
     const [river, bike] = page.findAll('.admin-category-row')
     await river!.get('input[maxlength="40"]').setValue('河边')
     await bike!.get('input[maxlength="40"]').setValue('晨骑')
-    await river!.trigger('submit')
+    await river!.get('input[type="checkbox"]').setValue(false)
+    await bike!.get('.category-grip').trigger('keydown', { key: 'ArrowUp' })
+    expect($fetch).not.toHaveBeenCalled()
+    await page.get('.admin-category-list').trigger('submit')
     await flushPromises()
-    expect(saved.find(item => item.slug === 'river')?.name).toBe('河边')
-    expect(saved.find(item => item.slug === 'bike')?.name).toBe('骑车 🚴🏻‍♂️')
-    expect(bike!.get<HTMLInputElement>('input[maxlength="40"]').element.value).toBe('晨骑')
+    expect($fetch).toHaveBeenCalledTimes(1)
+    expect(saved).toEqual([
+      { slug: 'bike', name: '晨骑', active: true, position: 0 },
+      { slug: 'river', name: '河边', active: false, position: 1 }
+    ])
+    expect(page.get('.admin-category-list button[type="submit"]').attributes('disabled')).toBeDefined()
+    page.unmount()
+  })
+
+  it('keeps the reordered draft available to retry after a failed save', async () => {
+    const page = await openPage(Categories)
+    vi.mocked($fetch).mockRejectedValueOnce(new Error('network error'))
+    await page.get('.category-grip').trigger('keydown', { key: 'ArrowDown' })
+    await page.get('.admin-category-list').trigger('submit')
+    await flushPromises()
+    expect(saved[0]?.slug).toBe('river')
+    expect(page.get('.row-slug').text()).toBe('bike')
+    await page.get('.admin-category-list').trigger('submit')
+    await flushPromises()
+    expect(saved[0]?.slug).toBe('bike')
     page.unmount()
   })
 
@@ -115,7 +141,7 @@ describe('editing photo categories', () => {
 
   it('appends new categories after the saved order without applying a draft position', async () => {
     const page = await openPage(Categories)
-    await page.get('.admin-category-row input[type="number"]').setValue('42')
+    await page.get('.category-grip').trigger('keydown', { key: 'ArrowDown' })
     const form = page.get('.admin-category-new')
     await form.get('input[maxlength="40"]').setValue('路上 🚴🏻‍♂️')
     await form.get('input[maxlength="80"]').setValue('on-the-road')
@@ -123,7 +149,7 @@ describe('editing photo categories', () => {
     await form.trigger('submit')
     await flushPromises()
     expect(saved.at(-1)).toEqual({ slug: 'on-the-road', name: '路上 🚴🏻‍♂️', active: true, position: 2 })
-    expect(page.get<HTMLInputElement>('.admin-category-row input[type="number"]').element.value).toBe('42')
+    expect(page.findAll('.row-slug').map(label => label.text())).toEqual(['bike', 'river', 'on-the-road'])
     expect(form.get<HTMLInputElement>('input[maxlength="80"]').element.value).toBe('')
     page.unmount()
   })

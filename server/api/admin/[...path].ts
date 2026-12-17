@@ -199,6 +199,7 @@ export default defineEventHandler(async event => {
     }
     if (path[0] === 'categories') {
       if (method === 'GET') return store.listCategories()
+      if (method === 'PUT' && path[1] === 'bulk') return store.saveCategories(await readBody(event))
       if (method === 'PUT') return store.saveCategory(await readBody(event))
     }
     if (path[0] === 'settings') {

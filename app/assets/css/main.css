@@ -31,7 +31,7 @@ html:has(.home-page) {
 /* Keep WebKit's visual viewport and the fixed ride layer aligned on touch
    screens. Horizontal scrolling belongs to the gallery rails, not the page. */
 @media (pointer: coarse) {
-  html:has(.site-shell) { overflow-x: clip; }
+  html:has(.site-shell, .admin-shell) { overflow-x: clip; }
 }
 
 * {
