@@ -10,7 +10,7 @@
         <path class="ornament-seam" d="M12 94h105q27 0 27-27V18M65 89h51q23 0 23-23V48"/>
         <path d="M111 16a23 23 0 1 0 21 35 25 25 0 0 1-21-35Z" fill="currentColor" fill-opacity=".07"/>
         <path d="m81 36 2 6 6 2-6 2-2 6-2-6-6-2 6-2Zm45 32 1.5 4.5 4.5 1.5-4.5 1.5-1.5 4.5-1.5-4.5-4.5-1.5 4.5-1.5Z"/>
-        <path d="m26 79 15-10 14 7 10-15" stroke-dasharray="2 4" opacity=".7"/>
+        <path d="m26 79 15-10 14 7 10-15" stroke-width=".8" opacity=".7"/>
         <g fill="currentColor" stroke="none"><circle cx="26" cy="79" r="1.7"/><circle cx="41" cy="69" r="1.5"/><circle cx="55" cy="76" r="1.6"/><circle cx="65" cy="61" r="1.8"/><circle cx="96" cy="10" r="1.3"/><circle cx="136" cy="31" r="1.1"/></g>
         <path d="M91 63q14 8 27 1M89 68q14 7 23 4" opacity=".3"/>
       </svg>

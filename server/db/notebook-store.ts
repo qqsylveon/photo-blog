@@ -1,14 +1,40 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { createHash, randomUUID } from 'node:crypto'
 import { z } from 'zod'
-import { defaultSiteCopy, postTopics } from '../../shared/notebook'
-import type { AdminPost, PostPage, PublicPost, SiteCopy } from '../../shared/types/notebook'
+import { defaultSiteCopy, homeQuoteSizes, postTopics } from '../../shared/notebook'
+import { MAX_POST_BODY, postDocumentSchema, postDocumentText } from '../../shared/post-document'
+import { aboutRideVariants, type AdminPost, type PostLike, type PostPage, type PublicPost, type SiteCopy } from '../../shared/types/notebook'
 import type { PhotoAsset } from '../../shared/types/admin'
+import { likeVisitor, writeLike } from './likes'
 
 const text = (max: number) => z.string().trim().max(max)
-const copySchema = z.object({ homeQuote: text(400).min(1), homeLinkLabel: text(24).min(1), aboutTitle: text(40).min(1), aboutStatement: text(200), aboutBody: text(4000), authorName: text(40).min(1), authorTagline: text(160), authorAvatar:z.string().max(65536).regex(/^(?:|data:image\/webp;base64,[A-Za-z0-9+/]+={0,2})$/) }).partial().strict()
-const postSchema = z.object({ title: text(120), body: text(10000), topic: text(80).min(1), imageIds: z.array(z.string().uuid()).max(9).refine(ids => new Set(ids).size === ids.length), status: z.enum(['draft', 'published']), visibility: z.enum(['public', 'private']) }).strict().refine(post => Boolean(post.body || post.imageIds.length), { message: '请填写正文或添加图片' })
-type PostRow = { payload: string; total?: number }
+const copySchema = z.object({
+  homeQuote: text(400).min(1),
+  homeQuoteSize: z.literal(homeQuoteSizes),
+  homeLinkLabel: text(24).min(1),
+  aboutTitle: text(40).min(1),
+  aboutRideVariant: z.enum(aboutRideVariants),
+  aboutStatement: text(200),
+  aboutBody: text(4000),
+  authorName: text(40).min(1),
+  authorTagline: text(160),
+  authorAvatar: z.string().max(65536).regex(/^(?:|data:image\/webp;base64,[A-Za-z0-9+/]+={0,2})$/),
+}).partial().strict()
+const postSchema = z.strictObject({
+  title: text(120), body: text(MAX_POST_BODY), bodyDoc: postDocumentSchema.optional(), topic: text(80).min(1),
+  imageIds: z.array(z.string().uuid()).max(9).refine(ids => new Set(ids).size === ids.length),
+  status: z.enum(['draft', 'published']), visibility: z.enum(['public', 'private'])
+}).transform(post => {
+  const body = post.bodyDoc ? postDocumentText(post.bodyDoc) : post.body
+  return { ...post, body, bodyDoc: body ? post.bodyDoc : undefined }
+}).refine(post => post.body.length <= MAX_POST_BODY, { message: '正文最多 10000 字' })
+  .refine(post => Boolean(post.body || post.imageIds.length), { message: '请填写正文或添加图片' })
+type PostRow = { payload: string; total: number; like_count: number; liked: number }
+// Both lookups use the (post_id, visitor_hash) key. Counts are never editable post content.
+const postSelect = `SELECT p.payload, coalesce(v.total,0) AS total,
+  (SELECT count(*) FROM post_likes WHERE post_id=p.id) AS like_count,
+  EXISTS(SELECT 1 FROM post_likes WHERE post_id=p.id AND visitor_hash=?) AS liked
+  FROM posts p LEFT JOIN post_view_totals v ON v.post_id=p.id`
 
 export class NotebookStore {
   constructor(readonly db: DatabaseSync) {
@@ -22,6 +48,11 @@ export class NotebookStore {
       CREATE TABLE IF NOT EXISTS post_view_totals(post_id TEXT PRIMARY KEY,total INTEGER NOT NULL DEFAULT 0);
       CREATE TABLE IF NOT EXISTS post_view_dedup(key TEXT PRIMARY KEY,expires_at INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS post_view_expiry ON post_view_dedup(expires_at);
+      CREATE TABLE IF NOT EXISTS post_likes(
+        post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+        visitor_hash TEXT NOT NULL,
+        PRIMARY KEY(post_id,visitor_hash)
+      ) WITHOUT ROWID;
     `)
   }
   private transaction<T>(action: () => T): T {
@@ -72,16 +103,22 @@ export class NotebookStore {
   private readPost(row: PostRow): AdminPost {
     const post = JSON.parse(row.payload) as AdminPost
     post.images = post.imageIds.map(id => this.getAsset(id)).filter((asset): asset is NonNullable<typeof asset> => Boolean(asset?.image)).map(asset => ({ id: asset.id, image: asset.image! }))
-    post.viewCount = Number(row.total ?? 0)
+    post.viewCount = row.total
+    post.likeCount = row.like_count
     post.topicLabel = this.listTopics()[post.topic] || post.topic
     return post
   }
   getPost(id: string): AdminPost | null {
-    const row = this.db.prepare('SELECT p.payload,coalesce(v.total,0) AS total FROM posts p LEFT JOIN post_view_totals v ON v.post_id=p.id WHERE p.id=? AND p.status!=\'deleted\'').get(id) as PostRow | undefined
+    const row = this.db.prepare(`${postSelect} WHERE p.id=? AND p.status!='deleted'`).get(null, id) as PostRow | undefined
     return row ? this.readPost(row) : null
   }
   listAdminPosts(): AdminPost[] {
-    return (this.db.prepare("SELECT p.payload,coalesce(v.total,0) AS total FROM posts p LEFT JOIN post_view_totals v ON v.post_id=p.id WHERE p.status!='deleted' ORDER BY json_extract(p.payload,'$.createdAt') DESC,p.id DESC").all() as PostRow[]).map(row => this.readPost(row))
+    const rows = this.db.prepare(`${postSelect} WHERE p.status!='deleted' ORDER BY json_extract(p.payload,'$.createdAt') DESC,p.id DESC`).all(null) as PostRow[]
+    return rows.map(row => this.readPost(row))
+  }
+  listLikeCounts(): Record<string, number> {
+    const rows = this.db.prepare('SELECT post_id,count(*) AS total FROM post_likes GROUP BY post_id').all() as { post_id: string; total: number }[]
+    return Object.fromEntries(rows.map(row => [row.post_id, row.total]))
   }
   savePost(id: string | null, input: unknown): AdminPost {
     const change = postSchema.parse(input)
@@ -94,7 +131,7 @@ export class NotebookStore {
         const asset = this.getAsset(assetId)
         if (!asset || !asset.image || (asset.postId && asset.postId !== key)) throw new Error('图片不存在或已用于另一条动态')
       }
-      const post: AdminPost = { ...change, id: key, createdAt: existing?.createdAt ?? now, updatedAt: now, publishedAt: existing?.publishedAt || (change.status === 'published' ? now : ''), images: [], viewCount: existing?.viewCount ?? 0 }
+      const post = { ...change, id: key, createdAt: existing?.createdAt ?? now, updatedAt: now, publishedAt: existing?.publishedAt || (change.status === 'published' ? now : '') }
       this.db.prepare('INSERT INTO posts VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET status=excluded.status,visibility=excluded.visibility,published_at=excluded.published_at,payload=excluded.payload').run(key, post.status, post.visibility, post.publishedAt, JSON.stringify(post))
       this.db.prepare('UPDATE post_assets SET post_id=NULL WHERE post_id=?').run(key)
       for (const assetId of change.imageIds) this.db.prepare('UPDATE post_assets SET post_id=? WHERE id=?').run(key, assetId)
@@ -102,29 +139,42 @@ export class NotebookStore {
     })
   }
   deletePost(id: string) {
-    if (!this.getPost(id)) throw new Error('动态不存在')
-    this.db.prepare("UPDATE posts SET status='deleted' WHERE id=?").run(id)
-    return { ok: true }
+    return this.transaction(() => {
+      const deleted = this.db.prepare("UPDATE posts SET status='deleted' WHERE id=? AND status!='deleted'").run(id)
+      if (!deleted.changes) throw new Error('动态不存在')
+      this.db.prepare('DELETE FROM post_likes WHERE post_id=?').run(id)
+      return { ok: true }
+    })
   }
-  private project(post: AdminPost): PublicPost {
-    const { id, title, body, topic, topicLabel, images, publishedAt, updatedAt, viewCount } = post
-    return { id, title, body, topic, topicLabel, images, publishedAt, updatedAt, viewCount }
+  private project(row: PostRow): PublicPost {
+    const { id, title, body, bodyDoc, topic, topicLabel, images, publishedAt, updatedAt, viewCount, likeCount } = this.readPost(row)
+    return { id, title, body, ...(bodyDoc ? { bodyDoc } : {}), topic, topicLabel, images, publishedAt, updatedAt, viewCount, likeCount, liked: Boolean(row.liked) }
   }
-  publicPost(id: string): PublicPost | null {
-    const post = this.getPost(id)
-    return post?.status === 'published' && post.visibility === 'public' ? this.project(post) : null
+  publicPost(id: string, visitor?: string): PublicPost | null {
+    const row = this.db.prepare(`${postSelect} WHERE p.id=? AND p.status='published' AND p.visibility='public'`)
+      .get(visitor ? likeVisitor('post', visitor) : null, id) as PostRow | undefined
+    return row ? this.project(row) : null
   }
-  listPublicPosts(cursor?: string, limit = 10): PostPage {
+  listPublicPosts(cursor?: string, limit = 10, visitor?: string): PostPage {
     const size = z.number().int().min(1).max(20).parse(limit)
     let date = '', id = ''
     if (cursor) {
       if (cursor.length > 250) throw new Error('分页参数无效')
       try { [date, id] = z.tuple([z.string().datetime(), z.string().uuid()]).parse(JSON.parse(Buffer.from(cursor, 'base64url').toString())) } catch { throw new Error('分页参数无效') }
     }
-    const rows = this.db.prepare("SELECT p.payload,coalesce(v.total,0) AS total FROM posts p LEFT JOIN post_view_totals v ON v.post_id=p.id WHERE p.status='published' AND p.visibility='public' AND (?='' OR p.published_at<? OR (p.published_at=? AND p.id<?)) ORDER BY p.published_at DESC,p.id DESC LIMIT ?").all(date, date, date, id, size + 1) as PostRow[]
-    const items = rows.slice(0, size).map(row => this.project(this.readPost(row)))
+    const rows = this.db.prepare(`${postSelect} WHERE p.status='published' AND p.visibility='public'
+      AND (?='' OR p.published_at<? OR (p.published_at=? AND p.id<?)) ORDER BY p.published_at DESC,p.id DESC LIMIT ?`)
+      .all(visitor ? likeVisitor('post', visitor) : null, date, date, date, id, size + 1) as PostRow[]
+    const items = rows.slice(0, size).map(row => this.project(row))
     const last = items.at(-1)
     return { items, nextCursor: rows.length > size && last ? Buffer.from(JSON.stringify([last.publishedAt, last.id])).toString('base64url') : null }
+  }
+  setPostLike(id: string, visitor: string, liked: boolean): PostLike | null {
+    return this.transaction(() => {
+      const available = this.db.prepare("SELECT 1 FROM posts WHERE id=? AND status='published' AND visibility='public'").get(id)
+      if (!available) return null
+      return writeLike(this.db, 'post', id, visitor, liked)
+    })
   }
   recordView(id: string, visitor: string, now = Date.now()) {
     return this.transaction(() => {

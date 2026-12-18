@@ -105,3 +105,37 @@ test('about navigation keeps one uncovered, stationary header from click through
   const positions = samples.map(frame => frame.x)
   expect(Math.max(...positions) - Math.min(...positions), 'scrollbar changes must not shift navigation').toBeLessThanOrEqual(1)
 })
+for (const theme of ['light', 'dark']) test('the closed iris shields the glass header in '+theme, async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.getByRole('button', { name: theme === 'dark' ? '深色' : '浅色' }).click()
+  await page.evaluate(() => {
+    const stage = document.createElement('div')
+    stage.id = 'iris-check-background'
+    stage.style.cssText = 'position:fixed;inset:0;z-index:990;pointer-events:none;background:#fa0044'
+    document.querySelector('.site-shell')!.append(stage)
+    const router = (document.querySelector('#__nuxt') as any).__vue_app__.config.globalProperties.$router
+    router.beforeResolve((to:{path:string}) => to.path === '/gallery'
+      ? new Promise<void>(resolve => { (window as any).__finishIrisCheck = resolve }) : undefined)
+    document.querySelector<HTMLAnchorElement>('.site-header a[href^="/gallery"]')!.click()
+  })
+  const scene = page.locator('.aperture-scene')
+  const sample = async () => [...await sharp(await page.screenshot({clip:{x:2,y:8,width:2,height:2}})).removeAlpha().raw().toBuffer()]
+  const setColor = (value: string) => page.locator('#iris-check-background').evaluate((node, value) => { node.style.background = value }, value)
+  const change = (a: number[], b: number[]) => Math.max(...a.map((channel, i) => Math.abs(channel - b[i]!)))
+  try {
+    await expect(scene).toHaveAttribute('data-aperture-phase', 'covered')
+    const first = await sample()
+    await setColor('#00f84a')
+    expect(change(first, await sample()), 'closed header must sample the blades, independently of the photo colors').toBeLessThanOrEqual(2)
+  } finally {
+    // On a cold load the curtain covers before the route chunk reaches beforeResolve.
+    await page.waitForFunction(() => typeof (window as any).__finishIrisCheck === 'function')
+    await page.evaluate(() => (window as any).__finishIrisCheck())
+  }
+  await expect(scene).toHaveAttribute('data-aperture-phase', 'idle')
+  const revealed = await sample()
+  await setColor('#fa0044')
+  if ((await page.locator('.site-header').evaluate(node => getComputedStyle(node).backgroundColor)).startsWith('rgba')) {
+    expect(change(revealed, await sample()), 'the normal glass returns once the blades clear').toBeGreaterThan(50)
+  }
+})

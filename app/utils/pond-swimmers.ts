@@ -1,5 +1,5 @@
-export type PondSwimmer={kind:'koi'|'shrimp';index:number;x:number;y:number;angle:number;radius:number}
-type Resident=PondSwimmer&{random:()=>number;targetX:number;targetY:number;age:number;deadline:number;pace:number;speed:number;rest:number}
+export type PondSwimmer={kind:'koi'|'shrimp';index:number;x:number;y:number;angle:number;radius:number;speed:number}
+type Resident=PondSwimmer&{random:()=>number;targetX:number;targetY:number;age:number;deadline:number;pace:number;rest:number}
 const STEP=1/120,TAU=Math.PI*2
 const clamp=(n:number,min:number,max:number)=>Math.max(min,Math.min(max,n))
 function randomStream(seed:number){
@@ -85,7 +85,7 @@ export function createPondSwimmers(seed=Math.floor(Math.random()*4294967296)){
     lastTime=time
     // Bound resume work and use the same small simulation step on 30/60/120Hz displays.
     while(remainder+1e-9>=STEP){step();remainder-=STEP}
-    return residents.slice(0,w<720?4:6).map(({kind,index,x,y,angle,radius})=>({kind,index,x,y,angle,radius}))
+    return residents.slice(0,w<720?4:6).map(({kind,index,x,y,angle,radius,speed})=>({kind,index,x,y,angle,radius,speed}))
   }
   return {sample}
 }

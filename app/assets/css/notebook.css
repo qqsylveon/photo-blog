@@ -1,7 +1,15 @@
-.about-page.about-page--feed { display:block; width:min(90vw,1920px); max-width:none; margin-inline:auto; padding:4rem 0 6rem; }
-.about-page--feed .about-page__header { display:flex; align-items:end; justify-content:space-between; gap:2rem; margin-bottom:3rem; }
+/* The previews' empty measuring grid shares the feed's horizontal layout, including
+   the browser's native scrollbar gutter. Neither column width is estimated in JS. */
+.about-page.about-page--feed,.moment-measure { width:min(90vw,1920px); }
+.about-page.about-page--feed { display:block; max-width:none; margin-inline:auto; padding:4rem 0 6rem; }
+.about-page--feed .about-page__header { grid-column:1/-1; display:flex; align-items:end; justify-content:space-between; gap:2rem; margin-bottom:1.5rem; overflow-wrap:anywhere; }
 .about-page--feed .about-page__statement { margin:0; white-space:pre-line; font-size:clamp(1.2rem,2.2vw,1.65rem); color:var(--color-muted); }
-.about-notebook-layout { display:grid; grid-template-columns:clamp(280px,23vw,420px) minmax(0,1fr); gap:clamp(2rem,5vw,5rem); align-items:start; }
+.about-notebook-layout,.moment-measure { display:grid; grid-template-columns:clamp(280px,23vw,420px) minmax(0,1fr); gap:clamp(2rem,5vw,5rem); align-items:start; }
+.moment-measure { position:fixed; inset:0 auto auto 0; visibility:hidden; pointer-events:none; }
+.moment-measure__card { grid-column:-2 / -1; min-width:0; box-sizing:content-box; }
+@media(min-width:901px) {
+  .site-shell--notebook .moments-feed__list,.moment-measure { overflow-y:auto; scrollbar-gutter:stable; padding:4px 14px 20px; }
+}
 .about-profile { position:sticky; top:7rem; padding-top:.5rem; }
 .about-profile__identity { display:flex; gap:1rem; align-items:center; }
 .profile-avatar,.moment-avatar { display:grid; flex:none; place-items:center; border-radius:50%; background:color-mix(in srgb,var(--color-accent) 13%,var(--color-surface)); color:var(--color-accent); }
@@ -13,23 +21,37 @@
 .moments-feed { min-width:0; }
 .moments-feed__heading { display:flex; justify-content:space-between; gap:1rem; align-items:center; padding:0 .3rem 1.4rem; }
 .moments-feed__heading h2 { margin:0; font-size:1.3rem; font-weight:600; }
-.moments-feed__heading p { margin:.6rem 0 0; color:var(--color-muted); font-size:1rem; line-height:1.7; }
-.moments-feed__dot { width:9px; height:9px; flex:none; border-radius:50%; background:#789b84; }
-.moment-card { padding:clamp(1.25rem,3vw,2rem); margin-bottom:1.4rem; border:1px solid var(--color-line); border-radius:20px; background:var(--color-surface); overflow:hidden; }
+.moments-feed__heading p { margin:.6rem 0 0; color:var(--color-muted); font-size:1rem; line-height:1.7; text-wrap:balance; }
+.moment-card,.moment-measure__card { padding:clamp(1.25rem,3vw,2rem); border:1px solid var(--color-line); }
+.moment-card { margin-bottom:1.4rem; border-radius:20px; background:var(--color-surface); overflow:hidden; }
 .moment-heading { display:flex; align-items:center; gap:.8rem; }
 .moment-avatar { width:42px; height:42px; font-size:1.1rem; }
 .moment-heading strong { display:block; font-size:1.05rem; font-weight:600; }
 .moment-heading time { display:block; margin-top:.3rem; color:var(--color-muted); font-size:.85rem; }
 .moment-topic { margin-left:auto; padding:.4rem .65rem; border-radius:8px; background:var(--color-bg); color:var(--color-muted); font-size:.85rem; white-space:nowrap; }
 .moment-card h3 { margin:1.4rem 0 .7rem; font-size:1.4rem; font-weight:600; line-height:1.5; overflow-wrap:anywhere; }
-.moment-body { max-width:78ch; white-space:pre-wrap; overflow-wrap:anywhere; font-size:18px; line-height:1.9; margin:1.2rem 0; }
+.moment-body,.moment-measure__card { max-width:78ch; font-size:18px; }
+.moment-body { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.9; margin:1.2rem 0; }
+:is(.rich-post, .rich-editor .tiptap) { white-space: pre-wrap; overflow-wrap: anywhere; }
+:is(.rich-post, .rich-editor .tiptap) :is(p,h2,h3,h4,h5,blockquote,ul,ol) { margin: 0; }
+:is(.rich-post, .rich-editor .tiptap) :is(h2,h3,h4,h5) { margin-block: .85em .35em; font-family: inherit; font-size: 1.16em; font-weight: 650; line-height: 1.55; }
+:is(.rich-post, .rich-editor .tiptap) :is(h2,h4) { font-size: 1.28em; font-weight: 650; line-height: 1.55; }
+:is(.rich-post, .rich-editor .tiptap) > :first-child { margin-top: 0; }
+:is(.rich-post, .rich-editor .tiptap) blockquote {
+  padding: .45em .95em; margin-block: .65em; border-inline-start: .2em solid var(--color-accent);
+  border-radius: 0 .75em .75em 0; background: color-mix(in srgb, var(--color-accent) 8%, transparent);
+}
+:is(.rich-post, .rich-editor .tiptap) :is(ul,ol) { padding-inline-start: 1.55em; }
+:is(.rich-post, .rich-editor .tiptap) li::marker { color: var(--color-accent); font-weight: 600; }
+:is(.rich-post, .rich-editor .tiptap) > :last-child { margin-bottom: 0; }
 .moment-images { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:7px; margin-top:1.4rem; }
 .moment-images button { padding:0; border:0; border-radius:10px; overflow:hidden; background:var(--color-bg); cursor:zoom-in; }
 .moment-images img { display:block; width:100%; height:100%; aspect-ratio:1; object-fit:cover; }
 .moment-images--single { display:block; max-width:460px; }
 .moment-images--single img { max-height:580px; height:auto; aspect-ratio:auto; object-fit:contain; }
-.moment-meta { display:flex; align-items:center; gap:.5rem; padding-top:1.25rem; margin-top:.5rem; color:var(--color-muted); font-size:.9rem; }
-.moments-empty { padding:3.5rem 1.5rem; border:1px dashed var(--color-line); border-radius:20px; text-align:center; color:var(--color-muted); }
+.moment-meta { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem .95rem; padding:1.25rem clamp(3.75rem,15vw,6.5rem) 0 0; margin-top:.5rem; color:var(--color-muted); font-size:.9rem; }
+.moment-views { display:inline-flex; align-items:center; gap:.5rem; white-space:nowrap; }
+.moments-empty { padding:3.5rem 1.5rem; border:1px solid var(--color-line); border-radius:20px; text-align:center; color:var(--color-muted); }
 .moments-empty h2,.moments-empty h3 { font-size:1.25rem; color:var(--color-text); line-height:1.6; font-weight:500; }
 .moments-empty p { font-size:1rem; line-height:1.8; }
 .moments-more { display:block; margin:2rem auto 0; padding:.8rem 1.5rem; background:var(--color-surface); border:1px solid var(--color-line); border-radius:999px; font:inherit; color:var(--color-text); cursor:pointer; }
@@ -61,15 +83,12 @@
 .admin-moment-item h2 { font-size:1.3rem; line-height:1.5; overflow-wrap:anywhere; margin:.8rem 0; }
 .admin-photo-status[data-status="private"] { background:color-mix(in srgb,#8184ba 15%,var(--color-surface)); color:#686b9e; }
 :root[data-theme="dark"] .admin-photo-status[data-status="private"] { color:#c2c6ff; }
-@media(max-width:900px) { .about-notebook-layout { grid-template-columns:230px minmax(0,1fr); gap:1.5rem; } }
+@media(max-width:900px) { .about-notebook-layout,.moment-measure { grid-template-columns:230px minmax(0,1fr); gap:1.5rem; } }
 @media(min-width:1600px) {
-  .about-page--feed .about-page__body,.moment-body { font-size:20px; }
-  .about-page--feed .about-page__header { margin-bottom:4rem; }
-  .about-page--feed h1 { font-size:5rem; }
-  .about-page--feed .about-page__statement { font-size:1.85rem; }
+  .about-page--feed .about-page__body,.moment-body,.moment-measure__card { font-size:20px; }
   .about-profile h2,.moments-feed__heading h2 { font-size:1.5rem; }
   .moment-card h3 { font-size:1.65rem; }
-  .moment-card { padding:2.4rem; }
+  .moment-card,.moment-measure__card { padding:2.4rem; }
   .admin-main { width:min(1720px,92vw); }
   .admin-copy-editor { max-width:1120px; }
 }
@@ -77,10 +96,14 @@
   .site-controls { gap:.35rem; }
   .ambient-toggle { padding:.6rem; }
   .ambient-toggle>span { display:none; }
-  .about-page.about-page--feed { width:100%; padding:2.5rem 1rem 4rem; }
-  .about-page--feed .about-page__header { display:block; margin-bottom:2rem; }
+  .about-page.about-page--feed,.moment-measure { width:100%; padding-inline:1rem; }
+  /* A fixed measurement on mobile WebKit can be a scrollbar narrower than
+     the document. Measure against the same containing block as the feed. */
+  .moment-measure { position:absolute; }
+  .about-page.about-page--feed { padding-block:2.5rem 4rem; }
+  .about-page--feed .about-page__header { display:block; margin-bottom:0; }
   .about-page--feed .about-page__statement { margin-top:1.2rem; }
-  .about-notebook-layout { grid-template-columns:1fr; gap:2rem; }
+  .about-notebook-layout,.moment-measure { grid-template-columns:1fr; gap:2rem; }
   .about-profile { position:static; }
   .about-page--feed .about-page__body { padding-top:1rem; }
   .about-page--feed .about-page__body p+p { margin-top:1rem; }
@@ -91,6 +114,7 @@
   .admin-moment-item { gap:1rem; padding:1rem; }
   .admin-moment-item>img { width:72px; height:90px; }
 }
+@media(max-width:480px) { .moment-card,.moment-measure__card { padding:1.2rem; } }
 .site-shell { position:relative; isolation:isolate; }
 .ambient-background { position:fixed; inset:0; width:100%; height:100%; z-index:-1; pointer-events:none; opacity:.85; }
 .site-controls { display:flex; justify-self:end; align-items:center; gap:.65rem; }

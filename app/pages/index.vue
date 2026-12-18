@@ -11,6 +11,6 @@ useSeoMeta({
 
 <template>
   <div ref="homeRoot" class="home-page" data-home-motion-root>
-    <HomeGalleryInvitation :quote="copy.homeQuote" :link-label="copy.homeLinkLabel" />
+    <HomeGalleryInvitation :quote="copy.homeQuote" :quote-size="copy.homeQuoteSize" :link-label="copy.homeLinkLabel" />
   </div>
 </template>

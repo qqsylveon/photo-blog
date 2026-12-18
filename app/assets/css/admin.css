@@ -38,7 +38,7 @@
 .admin-back { color:var(--color-muted); display:inline-block; margin-bottom:2rem; font-size:.85rem; }
 .admin-editor { display:grid; grid-template-columns:minmax(260px,340px) minmax(0,1fr); gap:3rem; align-items:start; border:0; padding:0; margin:0; min-width:0; }
 .admin-form-pair { display:grid; grid-template-columns:1fr 1fr; gap:1rem; }
-.admin-dropzone { display:grid; place-items:center; gap:.8rem; min-height:160px; padding:2rem; border:1px dashed var(--color-muted); cursor:pointer; text-align:center; }
+.admin-dropzone { display:grid; place-items:center; gap:.8rem; min-height:160px; padding:2rem; border:1px solid var(--color-line); cursor:pointer; text-align:center; }
 .admin-dropzone small { color:var(--color-muted); line-height:1.6; }
 .admin-dropzone input { max-width:100%; font-size:.8rem; }
 .admin-upload-list { list-style:none; padding:0; font-size:.8rem; }
@@ -75,13 +75,13 @@
 .admin-single-photo { display:grid; grid-template-columns:minmax(0,1.1fr) minmax(0,1fr); gap:3rem; margin-top:2rem; }
 .admin-single-photo>.admin-form { border:0; padding:0; min-width:0; }
 .admin-photo-preview { margin:0; min-width:0; }
-.admin-photo-preview>img { display:block; width:100%; max-height:65vh; object-fit:contain; background:var(--color-surface); }
 .admin-photo-preview .exif-panel { margin-top:2rem; }
 @media(max-width:800px){.admin-single-photo{grid-template-columns:1fr;gap:2rem}.admin-library-controls{align-items:stretch}.admin-photo-library{grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}}
 .admin-featured-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(13rem,1fr)); gap:1rem; }
 .admin-featured-option { display:flex !important; align-items:center; gap:.7rem; padding:.75rem; border:1px solid var(--color-line); border-radius:.5rem; overflow-wrap:anywhere; }
 .admin-featured-option input { width:auto; flex-shrink:0; }
-.admin-featured-option img { width:4rem; height:4rem; object-fit:cover; border-radius:.25rem; }
+.admin-featured-option .progressive-image { flex:none; width:4rem; height:4rem; border-radius:.55rem; }
+.admin-featured-option .progressive-image img { height:100%; object-fit:cover; }
 .admin-featured-option span { min-width:0; }
 .admin-photo-status { display:inline-flex; align-items:center; gap:.4rem; padding:.22rem .65rem; border-radius:999px; font-size:.78rem; line-height:1.5; }
 .admin-photo-status::before { width:.4rem; height:.4rem; border-radius:50%; background:currentColor; content:""; }

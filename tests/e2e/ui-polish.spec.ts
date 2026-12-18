@@ -27,21 +27,25 @@ test('shows a real pending gallery skeleton, illustrated empty state and recover
   await expect(page.locator('.gallery-card').first()).toBeVisible()
 })
 
-test('reserves image space through delayed success and failure and renders category vectors',async({page,request})=>{
+test('reserves image space through delayed success and failure and preserves category emoji',async({page,request})=>{
   const fixture=await(await request.get('/api/public/gallery')).json()
   const item={...fixture.items[0],image:{...fixture.items[0].image,src:'/ui-slow.svg',srcset:''}}
   let release!:()=>void
   const gate=new Promise<void>(resolve=>{release=resolve})
   await page.route('**/ui-slow.svg',async route=>{await gate;await route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="600" height="900"><rect width="600" height="900" fill="#7a9d91"/></svg>'})})
-  await page.route('**/api/public/gallery*',route=>route.fulfill({json:{items:[item],categories:[{slug:'cats',name:'猫猫🐱'}],nextCursor:null}}))
+  const categories=[{slug:'cats',name:'猫猫🐱'},{slug:'bike',name:'酷酷的 🚴🏻‍♂️'},{slug:'camera',name:'📷'}]
+  await page.route('**/api/public/gallery*',route=>route.fulfill({json:{items:[item],categories,nextCursor:null}}))
   await page.goto('/')
   await expect(page.locator('html')).toHaveAttribute('data-app-ready','true')
   await page.locator('.site-nav').getByRole('link',{name:'摄影集',exact:true}).click()
   const image=page.locator('.gallery-card .progressive-image')
   await expect(image).toHaveAttribute('data-image-state','loading')
   const before=await image.boundingBox()
-  await expect(page.locator('[data-category="cats"] svg')).toBeVisible()
-  expect(await page.locator('[data-category="cats"]').innerText()).toBe('猫猫')
+  for (const category of categories) {
+    const link=page.getByRole('link',{name:category.name,exact:true})
+    await expect(link).toHaveAttribute('data-category',category.slug)
+    await expect(link.locator('svg')).toHaveCount(0)
+  }
   release()
   await expect(image).toHaveAttribute('data-image-state','ready')
   const after=await image.boundingBox()
@@ -52,7 +56,8 @@ test('reserves image space through delayed success and failure and renders categ
   await page.unroute('**/api/public/gallery*')
   await page.route('**/api/public/gallery*',route=>route.fulfill({json:{items:[{...item,id:'failed-image',image:{...item.image,src:'/ui-failed.webp'}}],categories:[],nextCursor:null}}))
   await page.route('**/ui-failed.webp',route=>route.abort())
-  await page.locator('[data-category="all"]').click()
+  // A previously visited category retains its images. Exercise a new one.
+  await page.locator('[data-category="bike"]').click()
   await expect(page.locator('.progressive-image')).toHaveAttribute('data-image-state','error')
   await expect(page.getByText('图片暂未加载',{exact:true})).toBeVisible()
 })
@@ -72,11 +77,17 @@ test('keeps a pending feed out of the empty state and adds restrained card lift'
   await expect(page.locator('.route-curtain')).toHaveAttribute('data-state','idle')
   if(!isMobile){
     await page.mouse.move(0,0)
-    const card=page.locator('.moment-card'),before=await card.boundingBox()
-    await card.hover();await page.waitForTimeout(450)
-    const after=await card.boundingBox()
-    expect(before!.y-after!.y).toBeGreaterThan(1)
-    expect(before!.y-after!.y).toBeLessThan(5)
+    // Hover may scroll the nested feed to expose the whole card on short screens.
+    // Measure the card's own lift independently of that scroll.
+    const card = page.locator('.moment-card')
+    await card.hover()
+    const lift = await card.evaluate(async el => {
+      await new Promise(requestAnimationFrame)
+      await Promise.all(el.getAnimations().map(animation => animation.finished))
+      return -new DOMMatrix(getComputedStyle(el).transform).m42
+    })
+    expect(lift).toBeGreaterThan(1)
+    expect(lift).toBeLessThan(5)
   }
   await page.emulateMedia({reducedMotion:'reduce'})
   await page.goto('/')

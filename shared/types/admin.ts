@@ -1,4 +1,5 @@
 import type { PublicExif, PublicImage } from '../../app/types/content'
+import type { GalleryOrder } from '../gallery-order'
 
 export type PhotoAsset = {
   id: string
@@ -8,8 +9,10 @@ export type PhotoAsset = {
   originalKey?: string
   contentHash?: string
   error?: string
+  cloud?: { provider: 'oss'; version: string; publication?: string }
 }
 export type AdminPhoto = PhotoAsset & {
+  likeCount?: number
   title: string
   capturedOn: string
   location: string
@@ -22,5 +25,12 @@ export type AdminPhoto = PhotoAsset & {
   publishedAt?: string
 }
 export type AdminCategory = { slug: string; name: string; active: boolean; position: number }
-export type AdminSettings = { heroMode: 'manual' | 'latest'; heroPhotoId: string | null; featuredPhotoIds?: string[] }
+export type AdminSettings = { heroMode: 'manual' | 'latest'; heroPhotoId: string | null; featuredPhotoIds?: string[]; galleryOrder: GalleryOrder }
 export type BulkPhotoResult = { photos: AdminPhoto[]; alreadyPublished: number }
+export type PhotoPublicationProgress =
+  | { type: 'preparing'; id: string; copied: number; total: number }
+  | { type: 'ready' | 'skipped'; id: string }
+  | { type: 'committing' }
+export type PhotoPublicationEvent = PhotoPublicationProgress
+  | { type: 'done'; alreadyPublished: number }
+  | { type: 'failed'; message: string }

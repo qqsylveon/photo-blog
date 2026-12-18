@@ -1,10 +1,10 @@
 import Lenis from 'lenis'
-import { onBeforeUnmount, onMounted, type Ref } from 'vue'
+import type { Ref } from 'vue'
+import { onPageActive } from '../utils/active-page'
 
 // A separate wheel controller keeps the feed's damping without moving the document.
 export function useNotebookScroll(root: Ref<HTMLElement|null>) {
-  let cleanup=()=>{}
-  onMounted(()=>{
+  onPageActive(()=>{
     const wide=matchMedia('(min-width:901px)'), motion=matchMedia('(prefers-reduced-motion: reduce)')
     let smooth:Lenis|undefined, resizeFrame=0
     const configure=()=>{
@@ -17,7 +17,6 @@ export function useNotebookScroll(root: Ref<HTMLElement|null>) {
     if(root.value){observer.observe(root.value,{childList:true});root.value.addEventListener('load',resize,true);root.value.addEventListener('focusin',focus)}
     wide.addEventListener('change',configure);motion.addEventListener('change',configure)
     configure()
-    cleanup=()=>{observer.disconnect();cancelAnimationFrame(resizeFrame);root.value?.removeEventListener('load',resize,true);root.value?.removeEventListener('focusin',focus);wide.removeEventListener('change',configure);motion.removeEventListener('change',configure);smooth?.destroy()}
+    return ()=>{observer.disconnect();cancelAnimationFrame(resizeFrame);root.value?.removeEventListener('load',resize,true);root.value?.removeEventListener('focusin',focus);wide.removeEventListener('change',configure);motion.removeEventListener('change',configure);smooth?.destroy()}
   })
-  onBeforeUnmount(()=>cleanup())
 }

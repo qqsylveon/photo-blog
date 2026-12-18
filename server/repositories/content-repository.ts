@@ -3,6 +3,6 @@ export type GalleryQuery = { category?: string; cursor?: string; limit: number }
 export interface ContentRepository {
   listHomePhotos(limit: number): Promise<GalleryPhoto[]>
   listGallery(input: GalleryQuery): Promise<GalleryPage>
-  getPhotoContext(photoId: string): Promise<PhotoContext | null>
+  getPhotoContext(photoId: string, category?: string): Promise<PhotoContext | null>
   getPublicSettings(): Promise<PublicSettings>
 }

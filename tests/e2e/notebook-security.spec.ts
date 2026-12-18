@@ -1,12 +1,105 @@
-import { expect, test, type Page } from '@playwright/test'
-async function login(page: Page) {
-  await page.goto('/admin/login')
-  await expect(page.locator('html')).toHaveAttribute('data-app-ready', 'true')
-  await page.getByLabel('用户名', { exact: true }).fill('local-e2e-owner')
-  await page.getByLabel('密码', { exact: true }).fill('Only-for-isolated-tests-2026!')
-  await page.getByRole('button', { name: /创建账号并进入|^登录$/ }).click()
-  await expect(page.getByRole('heading', { name: '照片管理' })).toBeVisible()
-}
+import { expect, test } from '@playwright/test'
+import { createWorkspaceLogin } from './helpers/workspace-login'
+
+const login = createWorkspaceLogin()
+test('likes persist per browser, can be undone and update an open workspace tab', async ({ page, browser }) => {
+  await login(page)
+  const result = await page.request.post('/api/admin/posts', { data: {
+    title: '两台设备的喜欢', body: '分别点赞，单独取消。', topic: 'life', imageIds: [], status: 'published', visibility: 'public'
+  } })
+  const { id } = await result.json()
+  const front = await page.context().newPage()
+  const phone = await browser.newContext({ viewport: { width: 360, height: 780 }, isMobile: true, hasTouch: true, colorScheme: 'dark' })
+  const mobile = await phone.newPage()
+  const card = `[data-post-id="${id}"]`
+  const adminCount = page.locator(card + ' [data-post-likes]')
+  const heart = front.locator(card + ' .moment-like')
+  const phoneHeart = mobile.locator(card + ' .moment-like')
+  const api = '/api/public/posts/' + id
+  try {
+    await page.goto('/admin/posts')
+    await expect(page.locator('html')).toHaveAttribute('data-app-ready', 'true')
+    await expect(adminCount).toHaveText('0 赞')
+    const document = await front.goto('/about')
+    expect(document?.headers()['cache-control']).toContain('no-store')
+    await expect(front.locator('html')).toHaveAttribute('data-app-ready', 'true')
+    await expect(heart).toHaveAttribute('aria-pressed', 'false')
+    await heart.press('Enter')
+    await expect(front.locator(card + ' .like-merit')).toHaveText('功德+1')
+    await expect(adminCount).toHaveText('1 赞')
+    const saved = await front.reload()
+    expect(saved?.headers()['cache-control']).toContain('private')
+    await expect(front.locator('html')).toHaveAttribute('data-app-ready', 'true')
+    await expect(heart).toHaveAttribute('aria-pressed', 'true')
+    await expect(heart).toHaveText('1 赞')
+    await mobile.goto('/about')
+    await expect(mobile.locator('html')).toHaveAttribute('data-app-ready', 'true')
+    await expect(phoneHeart).toHaveAttribute('aria-pressed', 'false')
+    await expect(phoneHeart).toHaveText('1 赞')
+    await phoneHeart.tap()
+    await expect(phoneHeart).toHaveAttribute('aria-busy', 'false')
+    await expect(phoneHeart).toHaveText('2 赞')
+    // Cancel while the server-rendered workspace is visible but its channel
+    // isn't connected. Hydration must reconcile that missed notification.
+    let resume!: () => void
+    const gate = new Promise<void>(resolve => { resume = resolve })
+    await page.route('**/*', async route => {
+      if (route.request().resourceType() === 'script') await gate
+      await route.continue()
+    })
+    try {
+      await page.reload({ waitUntil: 'commit' })
+      await expect(adminCount).toHaveText('2 赞')
+      await heart.click()
+      await expect(heart).toHaveAttribute('aria-busy', 'false')
+      await expect(heart).toHaveAttribute('aria-pressed', 'false')
+      await expect(heart).toHaveText('1 赞')
+    } finally { resume() }
+    await expect(page.locator('html')).toHaveAttribute('data-app-ready', 'true')
+    await expect(adminCount).toHaveText('1 赞')
+    expect(await (await phone.request.get(api)).json()).toMatchObject({ liked: true, likeCount: 1 })
+    await phone.clearCookies({ name: 'journal_visitor' })
+    await mobile.reload()
+    await expect(mobile.locator('html')).toHaveAttribute('data-app-ready', 'true')
+    await expect(phoneHeart).toHaveAttribute('aria-pressed', 'false')
+    await expect(phoneHeart).toHaveText('1 赞')
+    await phoneHeart.tap()
+    await expect(phoneHeart).toHaveAttribute('aria-busy', 'false')
+    expect(await (await phone.request.get(api)).json()).toMatchObject({ liked: true, likeCount: 2 })
+  } finally {
+    await phone.close()
+    await front.close()
+    await page.request.delete('/api/admin/posts/' + id)
+  }
+})
+
+test('requires a visitor cookie, a boolean intent and a same-origin request for likes', async ({ page, browser }) => {
+  await login(page)
+  const post = { title: '', body: '点赞校验', topic: 'life', imageIds: [], status: 'published', visibility: 'public' }
+  const { id } = await (await page.request.post('/api/admin/posts', { data: post })).json()
+  const visitor = await browser.newContext()
+  const api = '/api/public/posts/' + id + '/like'
+  const like = () => visitor.request.put(api, { data: { liked: true } })
+  try {
+    expect((await like()).status()).toBe(428)
+    expect((await visitor.request.get('/api/admin/post-likes')).status()).toBe(401)
+    const list = await visitor.request.get('/api/public/posts')
+    expect(list.headers()['cache-control']).toContain('private')
+    expect((await visitor.cookies()).find(cookie => cookie.name === 'journal_visitor')?.httpOnly).toBe(true)
+    expect((await visitor.request.put(api, { headers: { Origin: 'https://other.invalid' }, data: { liked: true } })).status()).toBe(403)
+    for (const data of [{ liked: 'yes' }, { liked: true, likeCount: 9 }, {}]) {
+      expect((await visitor.request.put(api, { data })).status()).toBe(400)
+    }
+    const duplicate = await Promise.all([like(), like(), like()])
+    for (const response of duplicate) expect(await response.json()).toEqual({ likeCount: 1, liked: true })
+    await page.request.put('/api/admin/posts/' + id, { data: { ...post, visibility: 'private' } })
+    expect((await like()).status()).toBe(404)
+  } finally {
+    await visitor.close()
+    await page.request.delete('/api/admin/posts/' + id)
+  }
+})
+
 test('does not overwrite stored copy after loading fails and allows a safe retry', async ({ page }) => {
   await login(page)
   const original = await (await page.request.get('/api/admin/site-content')).json()

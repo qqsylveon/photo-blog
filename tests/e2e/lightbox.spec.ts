@@ -3,6 +3,67 @@ import { routeFixtureImages } from './helpers/fixture-images'
 
 test.beforeEach(async ({ page }) => { await routeFixtureImages(page) })
 
+test('filmstrip and arrows stay inside the selected category', async ({ page }) => {
+  await page.goto('/gallery?category=nature')
+  await page.locator('.gallery-card').first().click()
+  const strip = page.getByRole('navigation', { name: '照片缩略图' })
+  await expect(strip.getByRole('button')).toHaveCount(3, { timeout: 4000 })
+  await strip.getByRole('button').last().click()
+  await expect(page).toHaveURL(/category=nature&photo=winter-3/)
+  await page.keyboard.press('ArrowRight')
+  await expect(page).toHaveURL(/category=nature&photo=winter-1/)
+  await strip.getByRole('button').first().focus()
+  await page.keyboard.press('Tab')
+  const heart = page.getByRole('button', { name: /^点赞，当前/ })
+  await expect(heart).toBeFocused()
+  await page.keyboard.press('ArrowRight')
+  await expect(page).toHaveURL(/category=nature&photo=winter-2/)
+  await expect(heart).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('button', { name: '关闭', exact: true })).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  await expect(heart).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(page).toHaveURL(/gallery\?category=nature$/)
+})
+
+test('wheel zoom, double-click and bounded dragging reset on photo changes', async ({ page }) => {
+  await page.goto('/gallery?photo=winter-1')
+  const photo = page.locator('.photo-lightbox figure img[data-lightbox-photo-id]')
+  await expect(photo).toBeVisible()
+  await expect.poll(() => photo.evaluate(el => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
+  const original = (await photo.boundingBox())!
+  const scale = async () => (await photo.boundingBox())!.height / original.height
+  await photo.hover()
+  await page.mouse.wheel(0, -100)
+  await expect.poll(scale, { timeout: 3000 }).toBeGreaterThan(1.02)
+  // Chromium reports wheel deltas in CSS pixels under device emulation.
+  const dpr = await page.evaluate(() => devicePixelRatio)
+  await page.mouse.wheel(0, -1000 * dpr)
+  await expect.poll(scale).toBeCloseTo(2, 2)
+  await expect(page.locator('.photo-zoom-status')).toContainText('200%')
+  const enlarged = (await photo.boundingBox())!
+  const x = original.x + original.width / 2, y = original.y + original.height / 2
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x, y - 65, { steps: 4 })
+  await page.mouse.up()
+  await expect.poll(async () => (await photo.boundingBox())!.y).toBeLessThan(enlarged.y - 25)
+  await page.mouse.dblclick(x, y)
+  await expect.poll(scale).toBeCloseTo(1, 2)
+  await page.mouse.dblclick(x, y)
+  await expect.poll(scale).toBeCloseTo(1.5, 2)
+  await page.mouse.wheel(0, 1000 * dpr)
+  await expect.poll(scale).toBeCloseTo(1, 2)
+  await page.mouse.dblclick(x, y)
+  await page.keyboard.press('ArrowRight')
+  await expect(photo).toHaveAttribute('data-lightbox-photo-id', 'winter-2')
+  await expect.poll(scale).toBeCloseTo(1, 2)
+  await page.keyboard.press('Escape')
+  await expect(page).toHaveURL(/\/gallery$/)
+  await expect(page.locator('[data-photo-id="winter-2"]')).toBeFocused()
+})
+
 test('opens from a deep gallery position and restores focus and scroll', async ({ page }) => {
   const pageErrors: string[] = []
   page.on('pageerror', error => pageErrors.push(error.message))
@@ -12,9 +73,10 @@ test('opens from a deep gallery position and restores focus and scroll', async (
   await expect(card).toBeEnabled()
   await card.evaluate(element => element.scrollIntoView({ block: 'center' }))
   await expect(card).toBeInViewport({ ratio: 0.8 })
+  // Read the offset before the viewer's synchronous click handler locks the body.
   await card.evaluate(element => element.addEventListener('click', () => {
     element.setAttribute('data-click-scroll', String(window.scrollY))
-  }, { once: true }))
+  }, { once: true, capture: true }))
 
   const detailResponse = page.waitForResponse(response => response.url().includes('/api/public/photos/river-1'))
   await card.click()
@@ -80,7 +142,7 @@ test('fits portrait and landscape photos inside the viewer on large and resized 
   await page.goto('/gallery?photo=winter-3')
   await expect(page.locator('html')).toHaveAttribute('data-app-ready', 'true')
   const dialog = page.getByRole('dialog', { name: '照片详情' })
-  const image = dialog.locator('figure img')
+  const image = dialog.locator('figure img[data-lightbox-photo-id]')
 
   for (const viewport of viewports) {
     await page.setViewportSize(viewport)

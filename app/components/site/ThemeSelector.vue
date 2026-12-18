@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { onMounted, ref } from 'vue'
+import LiquidIndicator from '../ui/LiquidIndicator.vue'
 
 import { themePreferences, useThemePreference, type ThemePreference } from '~/composables/useThemePreference'
 
@@ -11,48 +12,12 @@ const labels: Record<ThemePreference, string> = {
 
 const { preference, resolvedTheme, setPreference } = useThemePreference()
 const interactive = ref(false)
-const selector = ref<HTMLElement | null>(null)
-const indicator = ref<{ width: string; height: string; transform: string; transition?: string } | null>(null)
-let observer: ResizeObserver | undefined
-let frame = 0
-let lastWidth = 0, lastHeight = 0
-
-function measure() {
-  const root = selector.value
-  const choice = root?.querySelector<HTMLElement>('[aria-pressed="true"]')
-  if (!root || !choice) return
-  const bounds = root.getBoundingClientRect(), button = choice.getBoundingClientRect()
-  if (!button.width) return
-  const sameLayout = bounds.width === lastWidth && bounds.height === lastHeight
-  indicator.value = { width: `${button.width}px`, height: `${button.height}px`, transform: `translate3d(${button.left - bounds.left - root.clientLeft}px, ${button.top - bounds.top - root.clientTop}px, 0)`, transition: sameLayout ? undefined : 'none' }
-  lastWidth = bounds.width; lastHeight = bounds.height
-}
-
-function queueMeasure() {
-  cancelAnimationFrame(frame)
-  frame = requestAnimationFrame(measure)
-}
-
-watch(preference, () => nextTick(queueMeasure), { flush: 'post' })
-
-onMounted(() => {
-  interactive.value = true
-  nextTick(measure)
-  if (typeof ResizeObserver !== 'undefined' && selector.value) {
-    observer = new ResizeObserver(queueMeasure)
-    observer.observe(selector.value)
-    selector.value.querySelectorAll('button').forEach(button => observer!.observe(button))
-  }
-  window.addEventListener('resize', queueMeasure)
-  document.fonts?.ready.then(() => { if (selector.value) queueMeasure() })
-})
-
-onBeforeUnmount(() => { observer?.disconnect(); cancelAnimationFrame(frame); window.removeEventListener('resize', queueMeasure) })
+onMounted(() => { interactive.value = true })
 </script>
 
 <template>
-  <div ref="selector" class="theme-selector" role="group" aria-label="颜色主题">
-    <span v-if="indicator" class="theme-selector__indicator" :style="indicator" aria-hidden="true" />
+  <div class="theme-selector" role="group" aria-label="颜色主题">
+    <LiquidIndicator class="theme-selector__indicator" :index="themePreferences.indexOf(preference)" />
     <button
       v-for="choice in themePreferences"
       :key="choice"

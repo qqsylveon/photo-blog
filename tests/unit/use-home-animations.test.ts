@@ -2,7 +2,8 @@
 
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, ref } from 'vue'
+import { defineComponent, h, ref } from 'vue'
+import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 
 const motion = vi.hoisted(() => ({
   context: vi.fn(),
@@ -37,12 +38,23 @@ const Harness = defineComponent({
   template: `
     <main ref="root">
       <section data-home-motion="gallery-invitation">
-        <p data-home-motion="gallery-mark" />
+        <span data-home-motion="gallery-character">字</span>
         <div data-home-motion="gallery-copy" />
       </section>
     </main>
   `
 })
+
+async function openHome() {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/', component: Harness }, { path: '/about', component: { render: () => h('article') } }]
+  })
+  await router.push('/')
+  const wrapper = mount(RouterView, { global: { plugins: [router] } })
+  await flushPromises()
+  return { router, wrapper }
+}
 
 describe('useHomeAnimations', () => {
   afterEach(() => {
@@ -56,8 +68,7 @@ describe('useHomeAnimations', () => {
 
   it('does not create a GSAP context or timeline when reduced motion is requested', async () => {
     vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })))
-    const wrapper = mount(Harness)
-    await flushPromises()
+    const { wrapper } = await openHome()
 
     expect(motion.context).not.toHaveBeenCalled()
     expect(motion.registerPlugin).not.toHaveBeenCalled()
@@ -74,8 +85,7 @@ describe('useHomeAnimations', () => {
     })
     motion.timeline.mockReturnValue({ from: vi.fn().mockReturnThis(), to: vi.fn().mockReturnThis() })
 
-    const wrapper = mount(Harness)
-    await flushPromises()
+    const { wrapper } = await openHome()
 
     expect(motion.registerPlugin).toHaveBeenCalledOnce()
     expect(motion.registerPlugin).toHaveBeenCalledWith(motion.scrollTriggerPlugin)
@@ -94,5 +104,26 @@ describe('useHomeAnimations', () => {
 
     wrapper.unmount()
     expect(motion.revert).toHaveBeenCalledOnce()
+  })
+
+  it('pauses an unfinished quote as navigation begins and resumes it if navigation is cancelled', async () => {
+    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false })))
+    const invitation = {
+      from: vi.fn().mockReturnThis(), progress: () => .4, paused: () => false,
+      pause: vi.fn(), resume: vi.fn(), scrollTrigger: { disable: vi.fn(), enable: vi.fn() }
+    }
+    motion.context.mockImplementation(callback => { callback(); return { revert: motion.revert } })
+    motion.timeline.mockReturnValue(invitation)
+    const { router, wrapper } = await openHome()
+    router.beforeResolve(() => {
+      expect(invitation.pause).toHaveBeenCalledOnce()
+      expect(wrapper.get('main').attributes()).toHaveProperty('data-home-handoff')
+      return false
+    })
+    await router.push('/about')
+    expect(router.currentRoute.value.path).toBe('/')
+    expect(invitation.resume).toHaveBeenCalledOnce()
+    expect(wrapper.get('main').attributes()).not.toHaveProperty('data-home-handoff')
+    wrapper.unmount()
   })
 })

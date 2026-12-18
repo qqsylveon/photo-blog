@@ -1,0 +1,61 @@
+import { expect, test, type Locator } from '@playwright/test'
+
+async function aligned(group: Locator, selected: string) {
+  await expect(group.locator('.liquid-glass')).toBeVisible({ timeout: 4000 })
+  await expect.poll(() => group.evaluate((root, selector) => {
+    const a = root.querySelector(selector)!.getBoundingClientRect()
+    const b = root.querySelector('.liquid-glass')!.getBoundingClientRect()
+    return Math.max(Math.abs(a.x-b.x),Math.abs(a.y-b.y),Math.abs(a.width-b.width),Math.abs(a.height-b.height))
+  }, selected)).toBeLessThan(1.5)
+}
+
+test('anchors the two footer labels at opposite edges above the mobile dock', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 745 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  for (const path of ['/', '/about', '/gallery']) {
+    await page.goto(path)
+    await expect(page.locator('html')).toHaveAttribute('data-app-ready','true')
+    const footer = page.locator('.site-footer')
+    await footer.scrollIntoViewIfNeeded()
+    const left = await footer.locator('p').first().boundingBox()
+    const right = await footer.locator('.site-footer__meta').boundingBox()
+    expect(left!.x).toBeLessThan(25)
+    expect(right!.x + right!.width).toBeGreaterThan(341)
+    expect(Math.abs(left!.y-right!.y)).toBeLessThan(2)
+    expect(left!.y+left!.height).toBeLessThan((await page.locator('.site-nav').boundingBox())!.y)
+    expect(await footer.locator('p').first().evaluate(n => parseFloat(getComputedStyle(n).fontSize))).toBeGreaterThanOrEqual(13)
+    await aligned(page.locator('.site-nav'), '.router-link-exact-active')
+  }
+  await page.setViewportSize({ width: 667, height: 375 })
+  await page.goto('/')
+  await expect(page.locator('.site-footer p').first()).toBeVisible()
+  await expect(page.locator('.site-footer__meta')).toBeVisible()
+})
+
+test('uses a sticky stretch only between adjacent items and remeasures after resize', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.goto('/')
+  await expect(page.locator('html')).toHaveAttribute('data-app-ready','true')
+  const nav = page.locator('.site-shell > .site-header .site-nav')
+  await aligned(nav, '.router-link-exact-active')
+  await nav.getByText('摄影集').click()
+  await expect(nav.locator('.liquid-glass')).toHaveAttribute('data-motion','stretch')
+  await aligned(nav, '.router-link-exact-active')
+  const categories = page.locator('.category-filter')
+  await expect(categories.locator('a').nth(2)).toBeVisible()
+  await categories.locator('a').nth(1).click()
+  await expect(categories.locator('.liquid-glass')).toHaveAttribute('data-motion', 'stretch')
+  await aligned(categories, 'a:nth-of-type(2)')
+  await categories.locator('a').nth(2).click()
+  await aligned(categories, 'a:nth-of-type(3)')
+  await categories.locator('a').first().click()
+  await expect(categories.locator('.liquid-glass')).toHaveAttribute('data-motion', 'direct')
+  await aligned(categories, 'a:first-of-type')
+  await page.setViewportSize({ width: 365, height: 780 })
+  await aligned(nav, '.router-link-exact-active')
+  await aligned(categories, 'a:first-of-type')
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await nav.getByText('关于我').click()
+  await expect(nav.locator('.liquid-glass')).toHaveAttribute('data-motion','still')
+  await aligned(nav, '.router-link-exact-active')
+})
