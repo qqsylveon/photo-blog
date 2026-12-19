@@ -223,6 +223,7 @@ test('opens on published photos, combines category counts and offers a return to
   await login(page)
   await page.goto('/admin/posts')
   await expect(page.locator('html')).toHaveAttribute('data-app-ready', 'true')
+  await expect(page.locator('html')).not.toHaveClass(/\blenis\b/)
   const photos = Array.from({ length: 32 }, (_, i) => ({
     id: 'tag-' + i, title: '街拍' + i, status: i === 31 ? 'draft' : 'published', processingStatus: 'ready',
     capturedOn: '2026-06-03', categorySlugs: [[], ['nature'], ['portrait'], ['nature', 'portrait']][i % 4],
@@ -261,7 +262,7 @@ test('opens on published photos, combines category counts and offers a return to
   await page.getByRole('button', { name: '重置筛选' }).click()
   await expect(count).toHaveValue('')
   await expect(cards).toHaveCount(32)
-  await expect(page.locator('html')).toHaveClass(/lenis/)
+  await expect(page.locator('html')).not.toHaveClass(/\blenis\b/)
   const toolbar = page.getByRole('group', { name: '批量操作' })
   const docked = page.locator('.admin-header .admin-library-controls')
   const inline = page.locator('.admin-main .admin-library-controls')
@@ -270,19 +271,7 @@ test('opens on published photos, combines category counts and offers a return to
   if (!isMobile) {
     await page.mouse.move(100, 250)
     await page.mouse.wheel(0, 1000)
-    await expect(page.locator('html')).toHaveClass(/lenis-smooth/)
-    // The library keeps the gallery's wheel distance but must settle without
-    // spending another second nudging the last few pixels into position.
-    await expect.poll(() => page.evaluate(() => scrollY), { timeout: 1000, intervals: [50] }).toBe(700)
-    await expect(page.locator('html')).not.toHaveClass(/lenis-smooth/)
-    await page.mouse.wheel(0, 1600)
-    await page.waitForFunction(() => scrollY > 770 && document.documentElement.classList.contains('lenis-smooth'))
-    const afterDrag = await page.evaluate(async () => {
-      window.scrollTo({ top: 310, behavior: 'instant' })
-      for (let i = 0; i < 8; i++) await new Promise(requestAnimationFrame)
-      return scrollY
-    })
-    expect(afterDrag).toBe(310)
+    await expect.poll(() => page.evaluate(() => scrollY)).toBe(1000)
   }
   await expect(cards.first()).toHaveCSS('backdrop-filter', 'none')
   expect(await page.evaluate(() => document.querySelector('.admin-photo-library')!.getAnimations({ subtree: true })

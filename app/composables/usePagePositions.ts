@@ -31,7 +31,7 @@ export function usePagePositions() {
   // Stop the wheel animation before an async guard can let another frame run.
   // The old feed still has its full height at this point.
   const offStart = router.beforeEach((to, from) => {
-    if ((from.path !== '/gallery' && !from.path.startsWith('/admin')) || positionKey(to) === positionKey(from)) return
+    if (from.path !== '/gallery' || positionKey(to) === positionKey(from)) return
     if (document.documentElement.classList.contains('lenis-smooth')) {
       setPageScrollLocked?.(true)
       setPageScrollLocked?.(false)

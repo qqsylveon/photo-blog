@@ -16,21 +16,11 @@ export default defineNuxtPlugin(nuxtApp => {
   }
   const configure = () => {
     lenis?.destroy(); lenis = undefined
-    const library = location.pathname === '/admin' || location.pathname === '/admin/'
-    if (!preference.matches) lenis = new Lenis({
-      autoRaf: true, wheelMultiplier: .7, smoothWheel: true, anchors: true,
-      // Match the initial wheel speed, then come to rest in a finite time.
-      // Exponential damping left isolated 1px jumps even a second later.
-      ...(library ? { duration: .46, easing: (t: number) => t * (2 - t) } : { lerp: .065 }),
-      allowNestedScroll: !library && location.pathname.startsWith('/admin'),
+    if (!preference.matches && !location.pathname.startsWith('/admin')) lenis = new Lenis({
+      autoRaf: true, lerp: .065, wheelMultiplier: .7, smoothWheel: true, anchors: true,
       prevent: node => {
-        // Lenis already walks the event path. Only the upload queue can scroll
-        // inside the library, so avoid computed style reads on every card.
-        if (library) return node.matches('dialog, .photo-lightbox, .route-curtain') ||
-          document.body.style.position === 'fixed' ||
-          (node.classList.contains('admin-upload-list') && node.scrollHeight > node.clientHeight)
         const native = node.closest<HTMLElement>('[data-native-scroll]')
-        return Boolean(node.closest('.photo-lightbox, .route-curtain, dialog')) ||
+        return Boolean(node.closest('.photo-lightbox, .route-curtain, dialog, .admin-shell')) ||
           document.body.style.position === 'fixed' || Boolean(native && getComputedStyle(native).overflowY === 'auto')
       }
     })
