@@ -23,7 +23,8 @@ useLikeUpdates('photo', (id, { likeCount }) => {
 const { data: categories } = await useFetch<AdminCategory[]>('/api/admin/categories', { key: 'photo-category-options', lazy: true })
 const categoryBySlug = computed(() => new Map(categories.value?.map(row => [row.slug, row])))
 const { data: orderData, error: orderError, refresh: reloadOrder } = await useFetch<{ galleryOrder: GalleryOrder }>('/api/admin/settings/gallery-order', { lazy: true })
-const thumbnails = useThumbnailQueue()
+// Give the next two rows time to load without raising network concurrency.
+const thumbnails = useThumbnailQueue(880)
 const initialThumbnails = import.meta.server || useNuxtApp().isHydrating ? thumbnailLimit : 0
 
 // Wait for the real row height (wrapped titles and tags vary) before skipping
@@ -142,9 +143,10 @@ const visiblePhotos = computed(() => libraryPhotos.value.filter(photo =>
   (!category.value || (category.value === '_none' ? !photo.categorySlugs?.length : photo.categorySlugs?.includes(category.value)))
 ))
 const visibleIndex = computed(() => new Map(visiblePhotos.value.map((photo, index) => [photo.id, index])))
-const selectable = computed(() => visiblePhotos.value.filter(photo => photo.processingStatus === 'ready').map(photo => photo.id))
-const visibleSelection = computed(() => selected.value.filter(id => selectable.value.includes(id)))
-const allSelected = computed(() => selectable.value.length > 0 && selectable.value.length === visibleSelection.value.length)
+const selectable = computed(() => new Set(visiblePhotos.value.filter(photo => photo.processingStatus === 'ready').map(photo => photo.id)))
+const selectedIds = computed(() => new Set(selected.value))
+const visibleSelection = computed(() => selected.value.filter(id => selectable.value.has(id)))
+const allSelected = computed(() => selectable.value.size > 0 && selectable.value.size === visibleSelection.value.length)
 const restricted = computed(() => busy.value || uploading.value || loadPending.value || Boolean(loadError.value))
 
 onBeforeRouteLeave(to => {
@@ -186,10 +188,10 @@ async function setOrder(galleryOrder: GalleryOrder) {
   }
 }
 function selectAll() { selected.value = allSelected.value ? [] : [...selectable.value] }
-function toggleCard(photo: AdminPhoto, event: MouseEvent) {
+function toggleCard(photo: AdminPhoto, event?: MouseEvent) {
   if (restricted.value || photo.processingStatus !== 'ready' || dragId.value) return
-  if (event.target instanceof Element && event.target.closest('button, a, label, input')) return
-  selected.value = selected.value.includes(photo.id)
+  if (event?.target instanceof Element && event.target.closest('button, a, label, input')) return
+  selected.value = selectedIds.value.has(photo.id)
     ? selected.value.filter(id => id !== photo.id)
     : [...selected.value, photo.id]
 }
@@ -413,7 +415,7 @@ useAdminFeedback(message,error)
       <fieldset class="admin-library-controls" aria-label="批量操作" :disabled="restricted" :data-active="visibleSelection.length > 0">
         <div class="library-selection">
           <label class="admin-check">
-            <input type="checkbox" aria-label="全选可用照片" :checked="allSelected" :indeterminate="visibleSelection.length > 0 && !allSelected" :disabled="!selectable.length" @change="selectAll">
+            <input type="checkbox" aria-label="全选可用照片" :checked="allSelected" :indeterminate="visibleSelection.length > 0 && !allSelected" :disabled="!selectable.size" @change="selectAll">
             <span>全选<span class="selection-detail">可用照片</span></span>
           </label>
           <span class="admin-meta" aria-live="polite">已选 {{ visibleSelection.length }} 张</span>
@@ -452,63 +454,68 @@ useAdminFeedback(message,error)
     <!-- Keep decoded cards mounted across filters. Hidden cards are excluded
          from keyboard ordering and every bulk action via visibleIndex. -->
     <fieldset v-else-if="photos?.length" v-show="visiblePhotos.length" ref="library" class="admin-photo-grid admin-photo-library" :disabled="restricted" :aria-busy="busy || uploading">
-      <article
+      <div
         v-for="photo in libraryPhotos"
         v-show="visibleIndex.has(photo.id)"
-        v-measure-card
         :key="photo.id"
-        class="admin-photo-card"
-        :data-selected="selected.includes(photo.id)"
-        :data-selectable="!restricted && photo.processingStatus === 'ready'"
-        :data-dragging="dragId === photo.id"
-        :data-admin-photo-id="photo.id"
-        tabindex="0"
-        :aria-labelledby="'admin-photo-title-' + photo.id"
-        :aria-describedby="manual ? 'photo-sort-help' : undefined"
-        :draggable="manual && !restricted"
-        @click="toggleCard(photo, $event)"
-        @keydown="moveFromKeyboard($event, visibleIndex.get(photo.id)!)"
-        @dragstart="dragId = photo.id"
-        @dragend="dragId = null"
-        @dragover.prevent
-        @drop.prevent="drop(visibleIndex.get(photo.id)!)"
+        v-memo="[photo, visibleIndex.get(photo.id), selectedIds.has(photo.id), restricted, manual, dragId === photo.id, categoryBySlug]"
+        class="photo-cell"
       >
-        <UiProgressiveImage v-if="photo.image" :queue="thumbnails" :loading="(visibleIndex.get(photo.id) ?? Infinity) < initialThumbnails ? 'eager' : 'lazy'"
-          :src="thumbnailSrc(photo.image)" :fallback-src="photo.image.src" :alt="photo.image.alt" :width="photo.image.width" :height="photo.image.height"/>
-        <div v-else class="admin-photo-failed">
-          {{ photo.error || '图片处理失败' }}
-          <button class="admin-secondary" @click="retry(photo.id)">重试处理</button>
-        </div>
-        <label class="admin-check library-pick">
-          <input v-model="selected" type="checkbox" :value="photo.id" :disabled="photo.processingStatus !== 'ready'" :aria-label="'选择照片：' + (photo.title || photo.id)">
-          <span v-if="selected.includes(photo.id)" class="admin-selection-label">已选择</span>
-        </label>
-        <span class="admin-photo-status" :data-status="photo.status">{{ photo.status === 'published' ? '已发布' : '草稿' }}</span>
-        <div class="admin-photo-fields">
-          <div class="library-photo-heading">
-            <h2 :id="'admin-photo-title-' + photo.id">{{ photo.title || '未命名照片' }}</h2>
-            <span v-if="photo.status === 'published' || photo.likeCount" data-photo-likes><UiIcon name="heart"/>{{ photo.likeCount ?? 0 }} 赞</span>
+        <article
+          v-measure-card
+          class="admin-photo-card"
+          :data-selected="selectedIds.has(photo.id)"
+          :data-selectable="!restricted && photo.processingStatus === 'ready'"
+          :data-dragging="dragId === photo.id"
+          :data-admin-photo-id="photo.id"
+          tabindex="0"
+          :aria-labelledby="'admin-photo-title-' + photo.id"
+          :aria-describedby="manual ? 'photo-sort-help' : undefined"
+          :draggable="manual && !restricted"
+          @click="toggleCard(photo, $event)"
+          @keydown="moveFromKeyboard($event, visibleIndex.get(photo.id)!)"
+          @dragstart="dragId = photo.id"
+          @dragend="dragId = null"
+          @dragover.prevent
+          @drop.prevent="drop(visibleIndex.get(photo.id)!)"
+        >
+          <UiProgressiveImage v-if="photo.image" :queue="thumbnails" :show-placeholder="false" :loading="(visibleIndex.get(photo.id) ?? Infinity) < initialThumbnails ? 'eager' : 'lazy'"
+            :src="thumbnailSrc(photo.image)" :fallback-src="photo.image.src" :alt="photo.image.alt" :width="photo.image.width" :height="photo.image.height"/>
+          <div v-else class="admin-photo-failed">
+            {{ photo.error || '图片处理失败' }}
+            <button class="admin-secondary" @click="retry(photo.id)">重试处理</button>
           </div>
-          <p v-if="photo.capturedOn || photo.location" class="admin-meta">{{ [photo.capturedOn, photo.location].filter(Boolean).join(' · ') }}</p>
-          <div v-if="photo.image && photo.image.width > 0 && photo.image.height > 0" class="admin-photo-dimensions">
-            <span class="admin-photo-dimensions__frame" aria-hidden="true" :data-orientation="photoOrientation(photo.image)" />
-            <span>{{ photo.image.width }} × {{ photo.image.height }} px</span>
-            <span class="admin-photo-dimensions__orientation">{{ photoOrientation(photo.image) }}</span>
+          <label class="admin-check library-pick">
+            <input type="checkbox" :checked="selectedIds.has(photo.id)" @change="toggleCard(photo)" :value="photo.id" :disabled="photo.processingStatus !== 'ready'" :aria-label="'选择照片：' + (photo.title || photo.id)">
+            <span v-if="selectedIds.has(photo.id)" class="admin-selection-label">已选择</span>
+          </label>
+          <span class="admin-photo-status" :data-status="photo.status">{{ photo.status === 'published' ? '已发布' : '草稿' }}</span>
+          <div class="admin-photo-fields">
+            <div class="library-photo-heading">
+              <h2 :id="'admin-photo-title-' + photo.id">{{ photo.title || '未命名照片' }}</h2>
+              <span v-if="photo.status === 'published' || photo.likeCount" data-photo-likes><UiIcon name="heart"/>{{ photo.likeCount ?? 0 }} 赞</span>
+            </div>
+            <p v-if="photo.capturedOn || photo.location" class="admin-meta">{{ [photo.capturedOn, photo.location].filter(Boolean).join(' · ') }}</p>
+            <div v-if="photo.image && photo.image.width > 0 && photo.image.height > 0" class="admin-photo-dimensions">
+              <span class="admin-photo-dimensions__frame" aria-hidden="true" :data-orientation="photoOrientation(photo.image)" />
+              <span>{{ photo.image.width }} × {{ photo.image.height }} px</span>
+              <span class="admin-photo-dimensions__orientation">{{ photoOrientation(photo.image) }}</span>
+            </div>
+            <div class="photo-tags" role="group" aria-label="照片分类">
+              <span v-for="tag in photo.categorySlugs" :key="tag" class="photo-tag" :data-disabled="categoryBySlug.get(tag)?.active === false">
+                <UiCategoryLabel :name="categoryBySlug.get(tag)?.name || tag" />
+                <span v-if="categoryBySlug.get(tag)?.active === false">（已停用）</span>
+              </span>
+              <span v-if="!photo.categorySlugs?.length" class="photo-tag unfiled">未分类</span>
+            </div>
+            <div class="admin-row-actions">
+              <button class="admin-secondary" @click="navigateTo('/admin/photos/' + photo.id)"><UiIcon name="edit"/>编辑</button>
+              <a v-if="photo.status === 'published'" :href="'/gallery?photo=' + photo.id" target="_blank" rel="noopener" class="admin-action-link"><UiIcon name="eye"/>查看</a>
+              <button type="button" class="admin-quiet" aria-haspopup="dialog" @click.stop="requestRemoval($event, photo)"><UiIcon name="trash"/>移除</button>
+            </div>
           </div>
-          <div class="photo-tags" role="group" aria-label="照片分类">
-            <span v-for="tag in photo.categorySlugs" :key="tag" class="photo-tag" :data-disabled="categoryBySlug.get(tag)?.active === false">
-              <UiCategoryLabel :name="categoryBySlug.get(tag)?.name || tag" />
-              <span v-if="categoryBySlug.get(tag)?.active === false">（已停用）</span>
-            </span>
-            <span v-if="!photo.categorySlugs?.length" class="photo-tag unfiled">未分类</span>
-          </div>
-          <div class="admin-row-actions">
-            <button class="admin-secondary" @click="navigateTo('/admin/photos/' + photo.id)"><UiIcon name="edit"/>编辑</button>
-            <a v-if="photo.status === 'published'" :href="'/gallery?photo=' + photo.id" target="_blank" rel="noopener" class="admin-action-link"><UiIcon name="eye"/>查看</a>
-            <button type="button" class="admin-quiet" aria-haspopup="dialog" @click.stop="requestRemoval($event, photo)"><UiIcon name="trash"/>移除</button>
-          </div>
-        </div>
-      </article>
+        </article>
+      </div>
     </fieldset>
     <UiEmptyState v-else class="admin-empty" art="photos" title="从第一张照片开始。" description="一次选择多张照片，上传后就能慢慢整理。"><button type="button" class="admin-primary" :disabled="uploading || busy" @click="dropzone?.open()"><UiIcon name="upload"/>选择照片</button></UiEmptyState>
     <PhotoRemovalDialog v-if="removal.length" :photos="removal" :busy="busy" :error="removalError"
@@ -652,9 +659,6 @@ useAdminFeedback(message,error)
 .library-results > * { white-space: nowrap; }
 .library-results strong { font-size: 1rem; color: var(--color-text); }
 .library-results button { font-size: .88rem; min-height: 2.7rem; }
-/* Hundreds of waiting thumbnails must not each run an offscreen animation. */
-.admin-photo-library :deep(.image-placeholder) { display: none; }
-.admin-photo-library :deep(.image-placeholder::after) { content: none; animation: none; }
 /* Show cached pixels as soon as the browser paints them, even before hydration. */
 .admin-photo-library :deep([data-image-state="loading"] img[src]) { opacity: 1; color: transparent; }
 .admin-library-controls {
@@ -700,6 +704,12 @@ useAdminFeedback(message,error)
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
   margin-top: 1.2rem;
   min-width: 0;
+}
+/* Isolate thumbnail/hover repaints at the cell boundary. Leave room for the
+   shadow, keyboard focus and selection ring when the grid stretches a row. */
+.photo-cell { display: grid; grid-template-columns: minmax(0, 1fr); }
+@supports (overflow-clip-margin: 12px) {
+  .photo-cell { contain: paint; overflow-clip-margin: 12px; }
 }
 .admin-photo-card {
   contain: layout paint style;

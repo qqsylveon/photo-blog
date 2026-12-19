@@ -194,6 +194,9 @@ test('keeps ready cards across combined filters and opens the viewer while admin
   await page.bringToFront()
   const first = page.locator('[data-admin-photo-id="filter-0"]')
   await expect(first.locator('[data-image-state]')).toHaveAttribute('data-image-state', 'ready')
+  // The next row should already be ready even though content-visibility can
+  // skip the image inside its card until we scroll.
+  await expect(page.locator('[data-admin-photo-id="filter-14"] .progressive-image')).toHaveAttribute('data-image-state', 'ready')
   const existing = await first.locator('img').elementHandle()
   const statuses = page.getByRole('group', { name: '按发布状态筛选' })
   for (const name of ['已发布', '草稿', '全部']) await statuses.getByRole('button', { name, exact: true }).click()
@@ -268,7 +271,18 @@ test('opens on published photos, combines category counts and offers a return to
     await page.mouse.move(100, 250)
     await page.mouse.wheel(0, 1000)
     await expect(page.locator('html')).toHaveClass(/lenis-smooth/)
-    await expect.poll(() => page.evaluate(() => scrollY)).toBe(700)
+    // The library keeps the gallery's wheel distance but must settle without
+    // spending another second nudging the last few pixels into position.
+    await expect.poll(() => page.evaluate(() => scrollY), { timeout: 1000, intervals: [50] }).toBe(700)
+    await expect(page.locator('html')).not.toHaveClass(/lenis-smooth/)
+    await page.mouse.wheel(0, 1600)
+    await page.waitForFunction(() => scrollY > 770 && document.documentElement.classList.contains('lenis-smooth'))
+    const afterDrag = await page.evaluate(async () => {
+      window.scrollTo({ top: 310, behavior: 'instant' })
+      for (let i = 0; i < 8; i++) await new Promise(requestAnimationFrame)
+      return scrollY
+    })
+    expect(afterDrag).toBe(310)
   }
   await expect(cards.first()).toHaveCSS('backdrop-filter', 'none')
   expect(await page.evaluate(() => document.querySelector('.admin-photo-library')!.getAnimations({ subtree: true })

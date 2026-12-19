@@ -14,8 +14,9 @@ const props = withDefaults(defineProps<{
   width?: number
   height?: number
   loading?: 'lazy' | 'eager'
+  showPlaceholder?: boolean
   queue?: ReturnType<typeof useThumbnailQueue>
-}>(), { loading: 'lazy' })
+}>(), { loading: 'lazy', showPlaceholder: true })
 const image = ref<HTMLImageElement | null>(null)
 const state = ref<'loading' | 'ready' | 'error'>('loading')
 const version = ref(0)
@@ -75,7 +76,7 @@ onPageActive(() => {
     <img ref="image" :key="src + ':' + version" :sizes="sizes" :alt="alt" :width="width" :height="height"
       :loading="queue ? 'eager' : loading" :fetchpriority="queue ? 'low' : undefined"
       decoding="async" draggable="false" @load="settle" @error="settle" v-bind="sources">
-    <span v-if="state==='loading'" class="image-placeholder" aria-hidden="true"></span>
+    <span v-if="showPlaceholder && state==='loading'" class="image-placeholder" aria-hidden="true"></span>
     <span v-else-if="state==='error'" class="image-fallback" aria-hidden="true"><Icon name="image"/><span>图片暂未加载</span></span>
   </span>
 </template>
